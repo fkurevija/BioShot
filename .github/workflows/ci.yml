@@ -53,6 +53,9 @@ jobs:
     name: Instrumented Tests (Room migrations)
     runs-on: ubuntu-latest
     needs: build_and_test
+    env:
+      # GitHub runners have no KVM; the emulator needs explicit consent for TCG.
+      ANDROID_I_WANT_MY_TCG: yes
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -74,4 +77,5 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          boot-timeout: 1200
           script: ./gradlew connectedAndroidTest --no-daemon
