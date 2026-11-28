@@ -29,7 +29,7 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Run Unit Tests & Generate Coverage
-        run: ./gradlew testDebugUnitTest jacocoTestReport jacocoCoverageVerification
+        run: ./gradlew testDebugUnitTest jacocoTestReport verifyCoverage
 
       - name: Compile Instrumented Tests
         run: ./gradlew assembleDebugAndroidTest

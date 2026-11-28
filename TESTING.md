@@ -80,7 +80,7 @@ Developers and QA can run the unit test suite and coverage reports via Gradle:
 
 - **Full local gate**:
   ```bash
-  ./gradlew testDebugUnitTest jacocoTestReport jacocoCoverageVerification assembleDebug assembleDebugAndroidTest
+  ./gradlew testDebugUnitTest jacocoTestReport verifyCoverage assembleDebug assembleDebugAndroidTest
   ```
 - **Instrumented tests** (require a device or emulator):
   ```bash

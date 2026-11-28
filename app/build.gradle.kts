@@ -1,4 +1,3 @@
-import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
@@ -124,9 +123,16 @@ val jacocoFileFilter = listOf(
     "android/**/*.*"
 )
 
-val jacocoDebugTree = fileTree("${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug") {
-    exclude(jacocoFileFilter)
-}
+// AGP 9 emits Kotlin classes under built_in_kotlinc; older AGP used tmp/kotlin-classes.
+// Include both so the coverage gate cannot silently measure an empty set.
+val jacocoKotlinTrees = listOf(
+    fileTree("${project.layout.buildDirectory.get()}/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes") {
+        exclude(jacocoFileFilter)
+    },
+    fileTree("${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug") {
+        exclude(jacocoFileFilter)
+    }
+)
 val jacocoJavaTree = fileTree("${project.layout.buildDirectory.get()}/intermediates/javac/debug/classes") {
     exclude(jacocoFileFilter)
 }
@@ -141,22 +147,33 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         xml.required.set(true)
         html.required.set(true)
     }
-    classDirectories.setFrom(files(jacocoDebugTree, jacocoJavaTree))
+    classDirectories.setFrom(files(jacocoKotlinTrees, jacocoJavaTree))
     sourceDirectories.setFrom(files(jacocoMainSrc))
     executionData.setFrom(jacocoExecutionData)
 }
 
 // The gate covers feature/ and ui/ too: those were the layers that kept regressing.
-tasks.register<JacocoCoverageVerification>("jacocoCoverageVerification") {
-    dependsOn("testDebugUnitTest")
-    classDirectories.setFrom(files(jacocoDebugTree, jacocoJavaTree))
-    sourceDirectories.setFrom(files(jacocoMainSrc))
-    executionData.setFrom(jacocoExecutionData)
-    violationRules {
-        rule {
-            limit {
-                minimum = 0.05.toBigDecimal()
-            }
+// Check the generated XML directly: JacocoCoverageVerification reported 0.0 with a
+// populated report under AGP 9, which would make the gate vacuous.
+val coverageReportFile = file("${project.layout.buildDirectory.get()}/reports/jacoco/jacocoTestReport/jacocoTestReport.xml")
+tasks.register("verifyCoverage") {
+    dependsOn("jacocoTestReport")
+    val reportFile = coverageReportFile
+    doLast {
+        val xml = reportFile.readText()
+        // Class/package counters come first; the bundle total is the last one.
+        val counter = Regex("""<counter type="INSTRUCTION" missed="(\d+)" covered="(\d+)"/>""")
+            .findAll(xml).lastOrNull()
+            ?: throw GradleException("No instruction coverage counter in ${reportFile}; coverage gate cannot be evaluated")
+        val missed = counter.groupValues[1].toLong()
+        val covered = counter.groupValues[2].toLong()
+        val total = missed + covered
+        if (total == 0L) throw GradleException("Coverage measured zero classes; gate is vacuous")
+        val ratio = covered.toDouble() / total.toDouble()
+        val floor = 0.05
+        println("Instruction coverage: ${String.format("%.1f%%", ratio * 100)} (floor ${floor * 100}%)")
+        if (ratio < floor) {
+            throw GradleException("Instruction coverage ${ratio * 100}% is below the ${floor * 100}% floor")
         }
     }
 }
