@@ -170,8 +170,8 @@ tasks.register("verifyCoverage") {
         val total = missed + covered
         if (total == 0L) throw GradleException("Coverage measured zero classes; gate is vacuous")
         val ratio = covered.toDouble() / total.toDouble()
-        val floor = 0.05
-        println("Instruction coverage: ${String.format("%.1f%%", ratio * 100)} (floor ${floor * 100}%)")
+        val floor = 0.07
+        println("Instruction coverage: ${String.format("%.1f%%", ratio * 100)} (floor ${String.format("%.0f%%", floor * 100)})")
         if (ratio < floor) {
             throw GradleException("Instruction coverage ${ratio * 100}% is below the ${floor * 100}% floor")
         }
