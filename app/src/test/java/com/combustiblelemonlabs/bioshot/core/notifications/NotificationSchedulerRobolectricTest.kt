@@ -13,11 +13,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** WorkManager scheduling, unique names, tagging and cancellation on Robolectric. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class NotificationSchedulerRobolectricTest {
 
     private lateinit var context: Context

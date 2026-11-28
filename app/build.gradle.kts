@@ -11,7 +11,7 @@ plugins {
 android {
     namespace = "com.combustiblelemonlabs.bioshot"
     compileSdk {
-        version = release(37)
+        version = release(libs.versions.compileSdk.get().toInt())
     }
 
     defaultConfig {
@@ -20,6 +20,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("int", "COMPILE_SDK", libs.versions.compileSdk.get())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,6 +42,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -128,6 +130,16 @@ dependencies {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+// Robolectric must run on the same SDK the app compiles against. The properties
+// file is regenerated from the version catalog at configuration time, so bumping
+// compileSdk updates the Robolectric runtime too. No task output means no implicit
+// dependency or configuration-cache problem with the test resource tasks.
+val robolectricPropertiesDir = layout.buildDirectory.dir("generated/robolectric/resources").get().asFile
+robolectricPropertiesDir.mkdirs()
+File(robolectricPropertiesDir, "robolectric.properties")
+    .writeText("sdk=${libs.versions.compileSdk.get()}\n")
+android.sourceSets.getByName("test").resources.srcDir(robolectricPropertiesDir)
 
 tasks.withType<Test> {
     configure<JacocoTaskExtension> {
