@@ -1,3 +1,4 @@
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
@@ -114,36 +115,48 @@ tasks.withType<Test> {
     }
 }
 
+val jacocoFileFilter = listOf(
+    "**/R.class",
+    "**/R$*.class",
+    "**/BuildConfig.*",
+    "**/Manifest*.*",
+    "**/*Test*.*",
+    "android/**/*.*"
+)
+
+val jacocoDebugTree = fileTree("${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug") {
+    exclude(jacocoFileFilter)
+}
+val jacocoJavaTree = fileTree("${project.layout.buildDirectory.get()}/intermediates/javac/debug/classes") {
+    exclude(jacocoFileFilter)
+}
+val jacocoMainSrc = "${project.projectDir}/src/main/java"
+val jacocoExecutionData = fileTree(project.layout.buildDirectory.get()) {
+    include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec", "jacoco/*.exec")
+}
+
 tasks.register<JacocoReport>("jacocoTestReport") {
     dependsOn("testDebugUnitTest")
-
     reports {
         xml.required.set(true)
         html.required.set(true)
     }
+    classDirectories.setFrom(files(jacocoDebugTree, jacocoJavaTree))
+    sourceDirectories.setFrom(files(jacocoMainSrc))
+    executionData.setFrom(jacocoExecutionData)
+}
 
-    val fileFilter = listOf(
-        "**/R.class",
-        "**/R$*.class",
-        "**/BuildConfig.*",
-        "**/Manifest*.*",
-        "**/*Test*.*",
-        "android/**/*.*",
-        "**/com/combustiblelemonlabs/bioshot/ui/**/*.*",
-        "**/com/combustiblelemonlabs/bioshot/feature/**/*.*"
-    )
-
-    val debugTree = fileTree("${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug") {
-        exclude(fileFilter)
+// The gate covers feature/ and ui/ too: those were the layers that kept regressing.
+tasks.register<JacocoCoverageVerification>("jacocoCoverageVerification") {
+    dependsOn("testDebugUnitTest")
+    classDirectories.setFrom(files(jacocoDebugTree, jacocoJavaTree))
+    sourceDirectories.setFrom(files(jacocoMainSrc))
+    executionData.setFrom(jacocoExecutionData)
+    violationRules {
+        rule {
+            limit {
+                minimum = 0.05.toBigDecimal()
+            }
+        }
     }
-    val javaTree = fileTree("${project.layout.buildDirectory.get()}/intermediates/javac/debug/classes") {
-        exclude(fileFilter)
-    }
-    val mainSrc = "${project.projectDir}/src/main/java"
-
-    classDirectories.setFrom(files(debugTree, javaTree))
-    sourceDirectories.setFrom(files(mainSrc))
-    executionData.setFrom(fileTree(project.layout.buildDirectory.get()) {
-        include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec", "jacoco/*.exec")
-    })
 }
