@@ -11,8 +11,9 @@ sealed class Screen : NavKey {
     @Serializable
     data object MedicationList : Screen()
 
+    /** [medicationId] is null for a new therapy, non-null when editing an existing one. */
     @Serializable
-    data object MedicationSetupWizard : Screen()
+    data class MedicationSetupWizard(val medicationId: Long? = null) : Screen()
 
     @Serializable
     data object InjectionLog : Screen()

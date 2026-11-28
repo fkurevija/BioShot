@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
+import com.combustiblelemonlabs.bioshot.core.schedule.InductionNotes
+import com.combustiblelemonlabs.bioshot.core.schedule.InductionPhase
 import com.combustiblelemonlabs.bioshot.feature.medication.components.SyringeCalculatorCard
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 
@@ -31,68 +35,75 @@ fun MedicationSetupWizardScreen(
     modifier: Modifier = Modifier,
     initialMedication: MedicationEntity? = null,
 ) {
-    var name by remember { mutableStateOf(initialMedication?.name ?: "") }
-    var dosage by remember { mutableStateOf(initialMedication?.dosage ?: "") }
+    var name by rememberSaveable { mutableStateOf(initialMedication?.name ?: "") }
+    var dosage by rememberSaveable { mutableStateOf(initialMedication?.dosage ?: "") }
 
     val initialPreset = if (initialMedication != null) {
         FrequencyPreset.entries.find { it.scheduleType == initialMedication.frequency } ?: FrequencyPreset.CUSTOM
     } else {
         FrequencyPreset.BIWEEKLY
     }
-    var selectedPreset by remember { mutableStateOf(initialPreset) }
+    var selectedPreset by rememberSaveable { mutableStateOf(initialPreset) }
 
-    val initialDays = initialMedication?.customIntervalDays ?: 14
-    var customNumberText by remember { 
+    val initialInterval = if (initialMedication?.frequency == ScheduleType.CUSTOM) {
+        DoseSchedule.splitIntervalDays(initialMedication.customIntervalDays)
+    } else {
+        null
+    }
+    var customNumberText by rememberSaveable {
+        mutableStateOf(initialInterval?.first?.toString() ?: "4")
+    }
+    var customUnit by rememberSaveable {
         mutableStateOf(
-            if (initialMedication?.frequency == ScheduleType.CUSTOM) {
-                if ((initialDays % 30) == 0) (initialDays / 30).toString()
-                else if ((initialDays % 7) == 0) (initialDays / 7).toString()
-                else initialDays.toString()
+            if (initialInterval != null) {
+                CustomUnit.entries.firstOrNull { it.daysMultiplier == initialInterval.second } ?: CustomUnit.DAYS
             } else {
-                "4"
+                CustomUnit.WEEKS
             }
         )
     }
-    var customUnit by remember {
-        mutableStateOf(
-            if ((initialDays % 30) == 0) CustomUnit.MONTHS
-            else if ((initialDays % 7) == 0) CustomUnit.WEEKS
-            else CustomUnit.DAYS
-        )
-    }
-    var deviceType by remember { mutableStateOf(initialMedication?.deviceType ?: DeviceType.PEN) }
-    var notes by remember { mutableStateOf(initialMedication?.notes ?: "") }
-    var hasLoadingDose by remember { mutableStateOf(value = false) }
-    var loadingDoseOption by remember { mutableStateOf("Weeks 0, 2, 4 (Standard Biologic Induction)") }
 
-    var freqExpanded by remember { mutableStateOf(value = false) }
-    var unitExpanded by remember { mutableStateOf(value = false) }
-    var deviceExpanded by remember { mutableStateOf(value = false) }
+    var deviceType by rememberSaveable { mutableStateOf(initialMedication?.deviceType ?: DeviceType.PEN) }
 
-    val isFormValid = name.isNotBlank() && dosage.isNotBlank()
+    // Induction is a typed, editable field. Parsing/formatting round-trips through the notes
+    // column, so editing an existing therapy restores the exact induction text.
+    val initialNotes = InductionNotes.parse(initialMedication?.notes)
+    var inductionEnabled by rememberSaveable { mutableStateOf(initialNotes.first.enabled) }
+    var inductionText by rememberSaveable { mutableStateOf(initialNotes.first.description) }
+    var notes by rememberSaveable { mutableStateOf(initialNotes.second) }
+
+    var freqExpanded by remember { mutableStateOf(false) }
+    var unitExpanded by remember { mutableStateOf(false) }
+    var deviceExpanded by remember { mutableStateOf(false) }
 
     val finalScheduleType = selectedPreset.scheduleType
+    val parsedCustomDays = if (finalScheduleType == ScheduleType.CUSTOM) {
+        DoseSchedule.parseCustomIntervalDays(customNumberText, customUnit.daysMultiplier)
+    } else {
+        null
+    }
+    val customIntervalError = if (finalScheduleType == ScheduleType.CUSTOM && parsedCustomDays == null) {
+        "Enter a whole number of ${customUnit.label.lowercase()} greater than 0"
+    } else {
+        null
+    }
     val finalIntervalDays = if (finalScheduleType == ScheduleType.CUSTOM) {
-        val num = customNumberText.toIntOrNull()?.coerceAtLeast(1) ?: 1
-        num * customUnit.daysMultiplier
+        parsedCustomDays ?: 0
     } else {
         selectedPreset.defaultDays
     }
 
+    val isFormValid = name.isNotBlank() && dosage.isNotBlank() && customIntervalError == null
+
     val saveAction = {
         if (isFormValid) {
-            val combinedNotes = if (hasLoadingDose) {
-                "Induction Phase: $loadingDoseOption. " + notes.trim()
-            } else {
-                notes.trim()
-            }
             onSaveMedication(
                 name.trim(),
                 dosage.trim(),
                 finalScheduleType,
                 finalIntervalDays,
                 deviceType,
-                combinedNotes.ifBlank { null }
+                InductionNotes.format(InductionPhase(inductionEnabled, inductionText), notes)
             )
         }
     }
@@ -107,15 +118,9 @@ fun MedicationSetupWizardScreen(
             ScheduleType.MONTHLY -> FrequencyPreset.MONTHLY
             ScheduleType.AS_NEEDED -> FrequencyPreset.AS_NEEDED
             ScheduleType.CUSTOM -> {
-                if ((defaultDays % 30) == 0) {
-                    customNumberText = (defaultDays / 30).toString()
-                    customUnit = CustomUnit.MONTHS
-                } else if ((defaultDays % 7) == 0) {
-                    customNumberText = (defaultDays / 7).toString()
-                    customUnit = CustomUnit.WEEKS
-                } else {
-                    customNumberText = defaultDays.toString()
-                    customUnit = CustomUnit.DAYS
+                DoseSchedule.splitIntervalDays(defaultDays)?.let { (number, multiplier) ->
+                    customNumberText = number.toString()
+                    customUnit = CustomUnit.entries.first { it.daysMultiplier == multiplier }
                 }
                 FrequencyPreset.CUSTOM
             }
@@ -276,7 +281,8 @@ fun MedicationSetupWizardScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
-                        singleLine = true
+                        singleLine = true,
+                        isError = customIntervalError != null
                     )
                     ExposedDropdownMenuBox(
                         expanded = unitExpanded,
@@ -308,6 +314,13 @@ fun MedicationSetupWizardScreen(
                             }
                         }
                     }
+                }
+                if (customIntervalError != null) {
+                    Text(
+                        text = customIntervalError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
 
@@ -365,15 +378,23 @@ fun MedicationSetupWizardScreen(
                             Text(text = "Initial Loading / Induction Doses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         Switch(
-                            checked = hasLoadingDose,
-                            onCheckedChange = { hasLoadingDose = it }
+                            checked = inductionEnabled,
+                            onCheckedChange = { inductionEnabled = it }
                         )
                     }
-                    if (hasLoadingDose) {
+                    if (inductionEnabled) {
                         Text(
                             text = "Configures protocol for initial ramp-up / double dosing phases common in biologic therapy and GLP-1 titration schedules.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = inductionText,
+                            onValueChange = { inductionText = it },
+                            label = { Text("Induction schedule (e.g. Weeks 0, 2, 4)") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
                     }
                 }

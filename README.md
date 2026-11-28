@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/MinSdk-26%2B-blue?style=flat-square" alt="MinSdk" />
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
-  <img src="https://img.shields.io/badge/Tests-28%20Passed-success?style=flat-square" alt="Tests" />
+  <a href="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml"><img src="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml/badge.svg" alt="Tests" /></a>
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License" />
 </p>
 
@@ -41,6 +41,9 @@ BioShot follows **Clean Architecture** principles and **MVVM** design patterns:
 - **State Management**: Kotlin Coroutines & `StateFlow`.
 - **Local Database**: Room Database with robust pre-migration backups and safe schema migrations (`v1` to `v4`).
 - **Testing**: JUnit 4, Kotlin Coroutines Test, JaCoCo Code Coverage.
+
+- **Hardening seams**: `BackupCoordinator` is the single owner of the database path, schema version, pre-migration backup and transactional import (Room tables plus DataStore settings); injectable use cases own backup, import and reminder rescheduling; Navigation 3 owns destination/back stack and the medication edit target.
+
 
 ---
 

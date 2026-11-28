@@ -1,0 +1,215 @@
+package com.combustiblelemonlabs.bioshot.core.database
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented migration tests. Each legacy schema is seeded directly at the path Room uses, then
+ * opened through the production database builder so backup + migration run exactly as in the app.
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationAndBackupTest {
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        BioShotDatabase.recreateDatabase(context)
+        clearBackups()
+    }
+
+    @After
+    fun tearDown() {
+        BioShotDatabase.recreateDatabase(context)
+    }
+
+    @Test
+    fun migration1To2ConvertsLegacyColumnsAndDropsThem() {
+        seedDatabase(1, V1_HASH, legacyColumns = true, customInterval = false, weightTable = false)
+        val db = BioShotDatabase.getDatabase(context)
+
+        val medication = runBlocking { db.medicationDao().getMedicationById(1L) }
+        assertEquals(14, medication?.customIntervalDays)
+        assertEquals(false, medication?.isInitialLoadingDose)
+        assertEquals(0, medication?.inventoryCount)
+
+        val log = runBlocking { db.injectionLogDao().getInjectionLogById(1L) }
+        assertEquals(listOf("nausea", "headache"), log?.sideEffects)
+
+        val symptom = runBlocking { db.symptomDao().getSymptomEntryById(1L) }
+        assertEquals(listOf("flare", "morning"), symptom?.tags)
+
+        assertFalse(columns("injection_logs").contains("sideEffectsJson"))
+        assertFalse(columns("symptom_entries").contains("tagsJson"))
+        assertTrue(columns("injection_logs").contains("sideEffects"))
+        assertTrue(columns("symptom_entries").contains("tags"))
+        assertTrue(tables().contains("weight_logs"))
+    }
+
+    @Test
+    fun migration2To3AddsCustomIntervalWithoutLosingRows() {
+        seedDatabase(2, V2_HASH, legacyColumns = false, customInterval = false, weightTable = false)
+        val db = BioShotDatabase.getDatabase(context)
+
+        val medication = runBlocking { db.medicationDao().getMedicationById(1L) }
+        assertEquals("Humira", medication?.name)
+        assertEquals(14, medication?.customIntervalDays)
+        assertEquals(1, runBlocking { db.injectionLogDao().getAllInjectionLogsList() }.size)
+        assertEquals(1, runBlocking { db.symptomDao().getAllSymptomEntriesList() }.size)
+        assertTrue(tables().contains("weight_logs"))
+    }
+
+    @Test
+    fun migration3To4AddsMedicationFieldsAndWeightTable() {
+        seedDatabase(3, V3_HASH, legacyColumns = false, customInterval = true, weightTable = false)
+        val db = BioShotDatabase.getDatabase(context)
+
+        val medication = runBlocking { db.medicationDao().getMedicationById(1L) }
+        assertEquals(21, medication?.customIntervalDays)
+        assertEquals(false, medication?.isInitialLoadingDose)
+        assertEquals(null, medication?.loadingDoseAmount)
+        assertEquals(0, medication?.inventoryCount)
+        assertEquals(null, medication?.expirationDate)
+        assertTrue(columns("medications").contains("isInitialLoadingDose"))
+        assertTrue(tables().contains("weight_logs"))
+    }
+
+    @Test
+    fun backupBeforeMigrationKeepsAllFourTablesAndPrecedesMigration() {
+        seedDatabase(1, V1_HASH, legacyColumns = true, customInterval = false, weightTable = false)
+        val backupDir = context.getExternalFilesDir(null)?.let { java.io.File(it, "bioshot_backups") }
+            ?: java.io.File(context.filesDir, "bioshot_backups")
+        val before = backupDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
+
+        val result = BackupCoordinator.backupBeforeMigration(context, 1)
+        assertTrue(result.isSuccess)
+        val file = result.getOrThrow()
+        assertTrue(file.exists())
+        val text = file.readText()
+        assertTrue(text.contains("\"schemaVersion\":1"))
+        assertTrue(text.contains("\"medications\""))
+        assertTrue(text.contains("\"injection_logs\""))
+        assertTrue(text.contains("\"symptom_entries\""))
+        assertTrue(text.contains("\"weight_logs\""))
+        assertTrue(text.contains("Humira"))
+
+        // Opening the legacy DB must itself produce a verified backup before migrating.
+        BioShotDatabase.getDatabase(context)
+        val after = backupDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
+        assertTrue((after - before).isNotEmpty())
+    }
+
+    private fun seedDatabase(
+        version: Int,
+        hash: String,
+        legacyColumns: Boolean,
+        customInterval: Boolean,
+        weightTable: Boolean
+    ) {
+        val file = context.getDatabasePath(BackupCoordinator.DB_NAME)
+        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            val medicationCols = buildString {
+                append("id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, ")
+                append("dosage TEXT NOT NULL, frequency TEXT NOT NULL, ")
+                if (customInterval) append("customIntervalDays INTEGER NOT NULL DEFAULT 14, ")
+                append("deviceType TEXT NOT NULL, notes TEXT, createdAt INTEGER NOT NULL")
+            }
+            db.execSQL("CREATE TABLE medications ($medicationCols)")
+            val logListColumn = if (legacyColumns) "sideEffectsJson TEXT NOT NULL" else "sideEffects TEXT NOT NULL DEFAULT '[]'"
+            db.execSQL(
+                "CREATE TABLE injection_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "medicationId INTEGER NOT NULL, timestamp INTEGER NOT NULL, site TEXT NOT NULL, " +
+                        "dosageGiven TEXT NOT NULL, lotNumber TEXT, notes TEXT, painLevel INTEGER, $logListColumn)"
+            )
+            val tagColumn = if (legacyColumns) "tagsJson TEXT NOT NULL" else "tags TEXT NOT NULL DEFAULT '[]'"
+            db.execSQL(
+                "CREATE TABLE symptom_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, severity INTEGER NOT NULL, symptomName TEXT NOT NULL, " +
+                        "notes TEXT, $tagColumn)"
+            )
+            if (weightTable) {
+                db.execSQL(
+                    "CREATE TABLE weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', " +
+                            "bodyFatPercentage REAL, waistCm REAL, notes TEXT)"
+                )
+            }
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$hash')")
+
+            val interval = if (customInterval) ", customIntervalDays" else ""
+            val values = if (customInterval) ", 21" else ""
+            db.execSQL("INSERT INTO medications (id, name, dosage, frequency, deviceType, notes, createdAt$interval) " +
+                    "VALUES (1, 'Humira', '40mg', 'WEEKLY', 'PEN', 'legacy', 1000$values)")
+            val listColumn = if (legacyColumns) "sideEffectsJson" else "sideEffects"
+            db.execSQL("INSERT INTO injection_logs (id, medicationId, timestamp, site, dosageGiven, $listColumn) " +
+                    "VALUES (1, 1, 1000, 'ABDOMEN_LEFT', '40mg', " +
+                    "'${if (legacyColumns) "nausea,headache" else "[\"nausea\"]"}')")
+            val tagsColumn = if (legacyColumns) "tagsJson" else "tags"
+            db.execSQL("INSERT INTO symptom_entries (id, timestamp, severity, symptomName, $tagsColumn) " +
+                    "VALUES (1, 1000, 5, 'Flare', '${if (legacyColumns) "flare,morning" else "[\"flare\"]"}')")
+
+            db.execSQL("PRAGMA user_version = $version")
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun openReadonly() = SQLiteDatabase.openDatabase(
+        context.getDatabasePath(BackupCoordinator.DB_NAME).path,
+        null,
+        SQLiteDatabase.OPEN_READONLY
+    )
+
+    private fun columns(table: String): List<String> {
+        val db = openReadonly()
+        return try {
+            db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                val i = cursor.getColumnIndexOrThrow("name")
+                val result = mutableListOf<String>()
+                while (cursor.moveToNext()) result.add(cursor.getString(i))
+                result
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun tables(): List<String> {
+        val db = openReadonly()
+        return try {
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
+                val i = cursor.getColumnIndexOrThrow("name")
+                val result = mutableListOf<String>()
+                while (cursor.moveToNext()) result.add(cursor.getString(i))
+                result
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun clearBackups() {
+        val dir = context.getExternalFilesDir(null)?.let { java.io.File(it, "bioshot_backups") }
+            ?: java.io.File(context.filesDir, "bioshot_backups")
+        dir.listFiles()?.forEach { it.delete() }
+    }
+
+    private companion object {
+        const val V1_HASH = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        const val V2_HASH = "5596f5205fdda05f1e361ded6a038a9c"
+        const val V3_HASH = "07a344d4ee48b1587877300b1241d223"
+    }
+}

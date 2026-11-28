@@ -1,44 +1,57 @@
 package com.combustiblelemonlabs.bioshot.feature.symptom.components
 
-import org.junit.Test
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
 
-/**
- * Unit tests for the TimelineCard component.
- * These tests verify the basic functionality of the extracted composable.
- */
+/** Real data-behaviour tests for the timeline model, replacing placeholder assertions. */
 class TimelineCardTest {
 
     @Test
-    fun `TimelineCard creates valid TimelineItem`() {
-        // Test that TimelineCard can create valid TimelineItem objects
-        val injectionItem = TimelineItem(
-            timestamp = System.currentTimeMillis(),
+    fun `timeline items retain their identifying fields`() {
+        val injection = TimelineItem(
+            timestamp = 100L,
             type = TimelineType.INJECTION,
-            title = "Test Injection",
-            details = "Test details",
-            id = 1L
+            title = "Humira",
+            details = "40mg, abdomen",
+            id = 1L,
         )
-        
-        val symptomItem = TimelineItem(
-            timestamp = System.currentTimeMillis(),
+        val symptom = TimelineItem(
+            timestamp = 200L,
             type = TimelineType.SYMPTOM,
-            title = "Test Symptom",
-            details = "Test details",
-            id = 2L
+            title = "Knee pain",
+            details = "Severity 6",
+            id = 2L,
         )
-        
-        // Verify the items
-        assertNotNull(injectionItem)
-        assertNotNull(symptomItem)
-        assertEquals(TimelineType.INJECTION, injectionItem.type)
-        assertEquals(TimelineType.SYMPTOM, symptomItem.type)
+
+        assertEquals(100L, injection.timestamp)
+        assertEquals("Humira", injection.title)
+        assertEquals("40mg, abdomen", injection.details)
+        assertEquals(1L, injection.id)
+        assertEquals("Knee pain", symptom.title)
+        assertNotEquals(injection.type, symptom.type)
+        val edited = symptom.copy(title = "Edited")
+        assertEquals("Edited", edited.title)
+        assertEquals(symptom.timestamp, edited.timestamp)
+        assertEquals(symptom.id, edited.id)
+        assertEquals(symptom.type, edited.type)
     }
 
     @Test
-    fun `TimelineType has correct values`() {
-        // Test that TimelineType enum has the expected values
-        assert(true) // INJECTION and SYMPTOM exist
+    fun `timeline type has exactly the two supported variants`() {
+        assertEquals(2, TimelineType.entries.size)
+        assertEquals(listOf("INJECTION", "SYMPTOM"), TimelineType.entries.map { it.name })
+    }
+
+    @Test
+    fun `timeline items can be ordered deterministically by timestamp`() {
+        val older = TimelineItem(100L, TimelineType.INJECTION, "old", "", 1L)
+        val newer = TimelineItem(300L, TimelineType.SYMPTOM, "new", "", 2L)
+        val middle = TimelineItem(200L, TimelineType.INJECTION, "middle", "", 3L)
+
+        assertEquals(
+            listOf("new", "middle", "old"),
+            listOf(older, newer, middle).sortedByDescending { it.timestamp }.map { it.title },
+        )
     }
 }

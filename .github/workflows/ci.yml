@@ -29,4 +29,22 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Run Unit Tests & Generate Coverage
-        run: ./gradlew testDebugUnitTest jacocoTestReport
+        run: ./gradlew testDebugUnitTest jacocoTestReport verifyCoverage
+
+      - name: Compile Instrumented Tests
+        run: ./gradlew assembleDebugAndroidTest
+
+      - name: Reject hardcoded Robolectric SDK pins
+        run: |
+          if grep -R "@Config(sdk" app/src/test; then
+            echo "Robolectric SDK must come from compileSdk in gradle/libs.versions.toml"
+            exit 1
+          fi
+
+
+      - name: Reject tracked scratch files
+        run: |
+          if git ls-files | grep -iE '\.tmp[0-9]*$'; then
+            echo "Tracked scratch files are not allowed"
+            exit 1
+          fi

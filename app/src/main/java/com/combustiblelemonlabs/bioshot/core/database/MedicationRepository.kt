@@ -17,8 +17,5 @@ class DefaultMedicationRepository(
     override suspend fun getMedicationById(medicationId: Long): MedicationEntity? = medicationDao.getMedicationById(medicationId)
     override suspend fun insertMedication(medication: MedicationEntity): Long = medicationDao.insertMedication(medication)
     override suspend fun updateMedication(medication: MedicationEntity) = medicationDao.updateMedication(medication)
-    override suspend fun deleteMedication(medication: MedicationEntity) {
-        medicationDao.deleteInjectionLogsForMedication(medication.id)
-        medicationDao.deleteMedication(medication)
-    }
+    override suspend fun deleteMedication(medication: MedicationEntity) = medicationDao.deleteMedication(medication)
 }

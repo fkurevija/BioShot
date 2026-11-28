@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
+import com.combustiblelemonlabs.bioshot.core.schedule.SiteRotation
 import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogBodyMap
 import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogInjectionForm
 import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogItemCard
@@ -22,12 +23,6 @@ import com.combustiblelemonlabs.bioshot.feature.log.components.EditInjectionLogD
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import java.util.Calendar
 import java.util.TimeZone
-
-private fun calculateRecommendedSite(recentLogs: List<InjectionLogEntity>): InjectionSite {
-    val allSites = InjectionSite.entries
-    val recentSiteSet = recentLogs.asSequence().take(4).map { (_, _, _, site) -> site }.toSet()
-    return allSites.firstOrNull { it !in recentSiteSet } ?: allSites.first()
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,7 +46,7 @@ fun InjectionLogScreen(
     }
 
     val recommendedSite = remember(injectionLogs) {
-        calculateRecommendedSite(injectionLogs)
+        SiteRotation.recommendedSite(injectionLogs.map { it.site })
     }
 
     var dosageInput by remember { mutableStateOf("") }

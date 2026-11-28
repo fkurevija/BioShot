@@ -18,3 +18,4 @@ local.properties
 .artifacts/
 *.artifact.md
 /.agent/.aiexclude
+*.tmp*
