@@ -20,12 +20,12 @@ import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
-import com.combustiblelemonlabs.bioshot.core.schedule.ScheduleEngine
+import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.NextDoseCountdownCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.LatestInjectionInfoCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.BiologicHealthTrackerCard
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
-import java.util.concurrent.TimeUnit
+import java.time.Clock
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +39,8 @@ fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
     onAddWeightLog: (Double, String, Double?, Double?, String?) -> Unit,
     modifier: Modifier = Modifier,
-    innerPadding: PaddingValues = PaddingValues(0.dp)
+    innerPadding: PaddingValues = PaddingValues(0.dp),
+    clock: Clock = Clock.systemDefaultZone()
 ) {
     val scrollState = rememberScrollState()
     val latestMedication = medications.firstOrNull()
@@ -57,20 +58,17 @@ fun DashboardScreen(
         )
     }
 
-    // Next dose calculation
+    // Next dose calculation uses the pure helper with an injectable clock.
     val nextDoseTime = remember(latestMedication, latestLog) {
         if (latestMedication == null) return@remember null
-        val lastTime = latestLog?.timestamp ?: latestMedication.createdAt
-        val res = ScheduleEngine.calculateNextInjection(
-            lastInjectionDate = lastTime,
+        DoseSchedule.nextDoseTime(
+            lastInjectionAt = latestLog?.timestamp ?: latestMedication.createdAt,
             scheduleType = latestMedication.frequency,
             customIntervalDays = latestMedication.customIntervalDays
         )
-        res.nextTimestamp
     }
 
-    val now = System.currentTimeMillis()
-    val diffMillis = if (nextDoseTime != null) nextDoseTime - now else 0L
+    val diffMillis = if (nextDoseTime != null) nextDoseTime - clock.millis() else 0L
 
     Surface(
         modifier = modifier.fillMaxSize(),

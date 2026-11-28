@@ -8,6 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/** Groups category tags into rows of [columns] for the selector grid. */
+fun chunkTags(tags: List<String>, columns: Int = 3): List<List<String>> {
+    require(columns > 0) { "columns must be positive" }
+    return tags.chunked(columns)
+}
+
 /** New symptom entry form used in SymptomDiaryScreen. */
 @Composable
 fun SymptomForm(
@@ -54,7 +60,7 @@ fun SymptomForm(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                val tagRows = commonTags.chunked(3)
+                val tagRows = chunkTags(commonTags)
                 tagRows.forEach { rowTags ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowTags.forEach { tag ->

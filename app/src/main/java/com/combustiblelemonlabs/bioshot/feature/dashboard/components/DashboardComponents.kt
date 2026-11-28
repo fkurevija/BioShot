@@ -14,11 +14,10 @@ import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.getFormattedFrequency
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
-import com.combustiblelemonlabs.bioshot.core.schedule.ScheduleEngine
+import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.TimeUnit
 
 /** Displays the next dose countdown with days/hours remaining. */
 @Composable
@@ -87,8 +86,7 @@ fun NextDoseCountdownCard(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 if (diffMillis > 0) {
-                    val daysRemaining = TimeUnit.MILLISECONDS.toDays(diffMillis)
-                    val hoursRemaining = TimeUnit.MILLISECONDS.toHours(diffMillis) % 24
+                    val (daysRemaining, hoursRemaining) = DoseSchedule.countdownParts(diffMillis)
 
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),

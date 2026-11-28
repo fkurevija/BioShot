@@ -11,9 +11,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
-import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
-import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
 import com.combustiblelemonlabs.bioshot.feature.chart.PkChartScreen
 import com.combustiblelemonlabs.bioshot.feature.dashboard.DashboardScreen
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogScreen
@@ -28,29 +30,40 @@ sealed class NavigationItem(val route: Screen, val label: String, val icon: Imag
     data object Medications : NavigationItem(Screen.MedicationList, "Medications", Icons.Rounded.Medication)
     data object InjectionLog : NavigationItem(Screen.InjectionLog, "Body Map", Icons.Rounded.LocationOn)
     data object SymptomDiary : NavigationItem(Screen.SymptomDiary, "Symptoms", Icons.Rounded.Healing)
-    data object PkChart : NavigationItem(Screen.PkChart, "PK Curve", Icons.AutoMirrored.Rounded.ShowChart)}
+    data object PkChart : NavigationItem(Screen.PkChart, "PK Curve", Icons.AutoMirrored.Rounded.ShowChart)
+}
 
+/**
+ * The back stack is the single source of navigation truth. It is remembered with
+ * [rememberNavBackStack], so it survives configuration changes and process death, and system Back
+ * pops one entry at a time via [NavDisplay]'s onBack.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BioShotNavGraph(
     viewModel: BioShotViewModel,
     modifier: Modifier = Modifier,
-    medications: List<MedicationEntity> = emptyList(),
-    injectionLogs: List<InjectionLogEntity> = emptyList(),
-    symptomEntries: List<SymptomEntryEntity> = emptyList()
 ) {
-    var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
-    var editingMedication by remember { mutableStateOf<MedicationEntity?>(null) }
+    val backStack = rememberNavBackStack(Screen.Dashboard)
 
-    // Collect state with lifecycle so Room database changes persist and update UI instantly
-    val viewModelMedications = viewModel.medications.collectAsStateWithLifecycle().value
-    val viewModelLogs = viewModel.injectionLogs.collectAsStateWithLifecycle().value
-    val viewModelSymptoms = viewModel.symptomEntries.collectAsStateWithLifecycle().value
-    val viewModelWeights = viewModel.weightLogs.collectAsStateWithLifecycle().value
+    // ViewModel is the single source of truth for domain data.
+    val medications by viewModel.medications.collectAsStateWithLifecycle()
+    val injectionLogs by viewModel.injectionLogs.collectAsStateWithLifecycle()
+    val symptomEntries by viewModel.symptomEntries.collectAsStateWithLifecycle()
+    val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
 
-    val effectiveMedications = if (medications.isNotEmpty()) medications else viewModelMedications
-    val effectiveInjectionLogs = if (injectionLogs.isNotEmpty()) injectionLogs else viewModelLogs
-    val effectiveSymptomEntries = if (symptomEntries.isNotEmpty()) symptomEntries else viewModelSymptoms
+    val currentScreen = backStack.lastOrNull() ?: Screen.Dashboard
+
+    fun navigateToTab(tab: Screen) {
+        if (backStack.lastOrNull() != tab) {
+            backStack.clear()
+            backStack.add(tab)
+        }
+    }
+
+    fun pop() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
 
     val navItems = listOf(
         NavigationItem.Dashboard,
@@ -70,130 +83,131 @@ fun BioShotNavGraph(
                 navItems.forEach { item ->
                     NavigationBarItem(
                         selected = currentScreen == item.route,
-                        onClick = { currentScreen = item.route },
+                        onClick = { navigateToTab(item.route) },
                         icon = { Icon(imageVector = item.icon, contentDescription = item.label) },
-                        label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) }
+                        label = {
+                            Text(
+                                item.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     )
                 }
             }
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-        ) {
-            when (currentScreen) {
-                is Screen.Dashboard -> {
-                    DashboardScreen(
-                        medications = effectiveMedications,
-                        injectionLogs = effectiveInjectionLogs,
-                        weightLogs = viewModelWeights,
-                        onQuickLogClick = { currentScreen = Screen.InjectionLog },
-                        onNavigateToMedications = { currentScreen = Screen.MedicationList },
-                        onNavigateToLog = { currentScreen = Screen.InjectionLog },
-                        onNavigateToSettings = { currentScreen = Screen.DoctorExportAndSettings },
-                        onAddWeightLog = { w, unit, fat, waist, notes ->
-                            viewModel.insertWeightLog(w, unit, fat, waist, notes)
-                        },
-                        innerPadding = innerPadding
-                    )
-                }
-                is Screen.MedicationList -> {
-                    MedicationListScreen(
-                        medications = effectiveMedications,
-                        onAddMedicationClick = {
-                            editingMedication = null
-                            currentScreen = Screen.MedicationSetupWizard
-                        },
-                        onEditMedication = { medication ->
-                            editingMedication = medication
-                            currentScreen = Screen.MedicationSetupWizard
-                        },
-                        onDeleteMedication = { viewModel.deleteMedication(it) },
-                        onNavigateToSettings = { currentScreen = Screen.DoctorExportAndSettings }
-                    )
-                }
-                is Screen.MedicationSetupWizard -> {
-                    MedicationSetupWizardScreen(
-                        initialMedication = editingMedication,
-                        onSaveMedication = { name, dosage, freq, customDays, device, notes ->
-                            val editing = editingMedication
-                            if (editing != null) {
-                                viewModel.updateMedication(
-                                    editing.copy(
-                                        name = name,
-                                        dosage = dosage,
-                                        frequency = freq,
-                                        customIntervalDays = customDays,
-                                        deviceType = device,
-                                        notes = notes
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavDisplay(
+                backStack = backStack,
+                modifier = Modifier.fillMaxSize(),
+                onBack = { pop() },
+                entryProvider = entryProvider<NavKey>(
+                    fallback = { key -> NavEntry(key) { Text("Unknown screen: $key") } }
+                ) {
+                    entry<Screen.Dashboard> {
+                        DashboardScreen(
+                            medications = medications,
+                            injectionLogs = injectionLogs,
+                            weightLogs = weights,
+                            onQuickLogClick = { backStack.add(Screen.InjectionLog) },
+                            onNavigateToMedications = { backStack.add(Screen.MedicationList) },
+                            onNavigateToLog = { backStack.add(Screen.InjectionLog) },
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) },
+                            onAddWeightLog = { w, unit, fat, waist, notes ->
+                                viewModel.insertWeightLog(w, unit, fat, waist, notes)
+                            },
+                            innerPadding = innerPadding
+                        )
+                    }
+                    entry<Screen.MedicationList> {
+                        MedicationListScreen(
+                            medications = medications,
+                            onAddMedicationClick = { backStack.add(Screen.MedicationSetupWizard()) },
+                            onEditMedication = { medication ->
+                                backStack.add(Screen.MedicationSetupWizard(medication.id))
+                            },
+                            onDeleteMedication = { viewModel.deleteMedication(it) },
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                        )
+                    }
+                    entry<Screen.MedicationSetupWizard> { key ->
+                        val initialMedication = medications.firstOrNull { it.id == key.medicationId }
+                        MedicationSetupWizardScreen(
+                            initialMedication = initialMedication,
+                            onSaveMedication = { name, dosage, freq, customDays, device, notes ->
+                                if (initialMedication != null) {
+                                    viewModel.updateMedication(
+                                        initialMedication.copy(
+                                            name = name,
+                                            dosage = dosage,
+                                            frequency = freq,
+                                            customIntervalDays = customDays,
+                                            deviceType = device,
+                                            notes = notes
+                                        )
                                     )
-                                )
-                            } else {
-                                viewModel.insertMedication(name, dosage, freq, customDays, device, notes)
-                            }
-                            editingMedication = null
-                            currentScreen = Screen.MedicationList
-                        },
-                        onNavigateBack = {
-                            editingMedication = null
-                            currentScreen = Screen.MedicationList
-                        }
-                    )
+                                } else {
+                                    viewModel.insertMedication(name, dosage, freq, customDays, device, notes)
+                                }
+                                pop()
+                            },
+                            onNavigateBack = { pop() }
+                        )
+                    }
+                    entry<Screen.InjectionLog> {
+                        InjectionLogScreen(
+                            medications = medications,
+                            injectionLogs = injectionLogs,
+                            onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp ->
+                                viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp)
+                            },
+                            onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
+                            onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                        )
+                    }
+                    entry<Screen.SymptomDiary> {
+                        SymptomDiaryScreen(
+                            symptomEntries = symptomEntries,
+                            injectionLogs = injectionLogs,
+                            medications = medications,
+                            onSaveSymptomEntry = { severity, name, notes, tags ->
+                                viewModel.insertSymptomEntry(severity, name, notes, tags)
+                            },
+                            onDeleteSymptomEntry = { entry -> viewModel.deleteSymptomEntry(entry) },
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                        )
+                    }
+                    entry<Screen.PkChart> {
+                        PkChartScreen(
+                            medications = medications,
+                            injectionLogs = injectionLogs,
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                        )
+                    }
+                    entry<Screen.DoctorExportAndSettings> {
+                        DoctorExportAndSettingsScreen(
+                            medications = medications,
+                            injectionLogs = injectionLogs,
+                            symptomEntries = symptomEntries,
+                            forceDark = viewModel.forceDark.collectAsStateWithLifecycle().value,
+                            remindersEnabled = viewModel.remindersEnabled.collectAsStateWithLifecycle().value,
+                            customReminders = viewModel.customReminders.collectAsStateWithLifecycle().value,
+                            reminderHour = viewModel.reminderHour.collectAsStateWithLifecycle().value,
+                            reminderMinute = viewModel.reminderMinute.collectAsStateWithLifecycle().value,
+                            migrationError = viewModel.migrationError.collectAsStateWithLifecycle().value,
+                            onForceDarkChanged = { viewModel.setForceDark(it) },
+                            onRemindersChanged = { viewModel.setRemindersEnabled(it) },
+                            onCustomRemindersChanged = { viewModel.setCustomReminders(it) },
+                            onReminderTimeChanged = { h, m -> viewModel.setReminderTime(h, m) },
+                            onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
+                            onResetDatabase = { viewModel.resetDatabase() }
+                        )
+                    }
                 }
-                is Screen.InjectionLog -> {
-                    InjectionLogScreen(
-                        medications = effectiveMedications,
-                        injectionLogs = effectiveInjectionLogs,
-                        onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp ->
-                            viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp)
-                        },
-                        onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
-                        onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },
-                        onNavigateToSettings = { currentScreen = Screen.DoctorExportAndSettings }
-                    )
-                }
-                is Screen.SymptomDiary -> {
-                    SymptomDiaryScreen(
-                        symptomEntries = effectiveSymptomEntries,
-                        injectionLogs = effectiveInjectionLogs,
-                        medications = effectiveMedications,
-                        onSaveSymptomEntry = { severity, name, notes, tags ->
-                            viewModel.insertSymptomEntry(severity, name, notes, tags)
-                        },
-                        onDeleteSymptomEntry = { entry ->
-                            viewModel.deleteSymptomEntry(entry)
-                        },
-                        onNavigateToSettings = { currentScreen = Screen.DoctorExportAndSettings }
-                    )
-                }
-                is Screen.PkChart -> {
-                    PkChartScreen(
-                        medications = effectiveMedications,
-                        injectionLogs = effectiveInjectionLogs,
-                        onNavigateToSettings = { currentScreen = Screen.DoctorExportAndSettings }
-                    )
-                }
-                is Screen.DoctorExportAndSettings -> {
-                    DoctorExportAndSettingsScreen(
-                        medications = effectiveMedications,
-                        injectionLogs = effectiveInjectionLogs,
-                        symptomEntries = effectiveSymptomEntries,
-                        forceDark = viewModel.forceDark.collectAsStateWithLifecycle().value,
-                        remindersEnabled = viewModel.remindersEnabled.collectAsStateWithLifecycle().value,
-                        customReminders = viewModel.customReminders.collectAsStateWithLifecycle().value,
-                        reminderHour = viewModel.reminderHour.collectAsStateWithLifecycle().value,
-                        reminderMinute = viewModel.reminderMinute.collectAsStateWithLifecycle().value,
-                        migrationError = viewModel.migrationError.collectAsStateWithLifecycle().value,
-                        onForceDarkChanged = { viewModel.setForceDark(it) },
-                        onRemindersChanged = { viewModel.setRemindersEnabled(it) },
-                        onCustomRemindersChanged = { viewModel.setCustomReminders(it) },
-                        onReminderTimeChanged = { h, m -> viewModel.setReminderTime(h, m) },
-                        onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
-                        onResetDatabase = { viewModel.resetDatabase() }
-                    )
-                }
-            }
+            )
         }
     }
 }
