@@ -174,6 +174,10 @@ abstract class BioShotDatabase : RoomDatabase() {
                         if (i == legacyIndex) {
                             val legacyValue = if (cursor.isNull(i)) null else cursor.getString(i)
                             values.put(targetColumn, convertLegacyValue(legacyValue))
+                        } else if (name == targetColumn) {
+                            // The new column was added with a default before this rebuild;
+                            // copying that default here would overwrite the converted value.
+                            continue
                         } else if (cursor.isNull(i)) {
                             values.putNull(name)
                         } else {

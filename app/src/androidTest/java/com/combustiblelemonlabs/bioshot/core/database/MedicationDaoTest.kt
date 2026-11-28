@@ -5,7 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -70,8 +70,7 @@ class MedicationDaoTest {
             )
         )
 
-        val logsBefore = mutableListOf<InjectionLogEntity>()
-        injectionLogDao.getAllInjectionLogs().collect { logsBefore.addAll(it) }
+        val logsBefore = injectionLogDao.getAllInjectionLogs().first()
         assertEquals(2, logsBefore.size)
 
         medicationDao.deleteMedication(
@@ -84,8 +83,7 @@ class MedicationDaoTest {
             )
         )
 
-        val logsAfter = mutableListOf<InjectionLogEntity>()
-        injectionLogDao.getAllInjectionLogs().collect { logsAfter.addAll(it) }
+        val logsAfter = injectionLogDao.getAllInjectionLogs().first()
         assertTrue(logsAfter.isEmpty())
     }
 
@@ -118,8 +116,7 @@ class MedicationDaoTest {
         assertEquals("20mg", loadedMedication?.dosage)
         assertEquals(ScheduleType.BIWEEKLY, loadedMedication?.frequency)
 
-        val logs = mutableListOf<InjectionLogEntity>()
-        injectionLogDao.getLogsForMedication(medId).collect { logs.addAll(it) }
+        val logs = injectionLogDao.getLogsForMedication(medId).first()
         assertEquals(1, logs.size)
         val log = logs.first()
         assertEquals("First dose", log.notes)
