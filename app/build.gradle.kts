@@ -42,6 +42,26 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric requires opened JDK internals on Java 17+; the test JVM is JDK 27 here.
+            it.jvmArgs(
+                "--enable-native-access=ALL-UNNAMED",
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+                "--add-opens=java.base/java.util=ALL-UNNAMED",
+                "--add-opens=java.base/java.io=ALL-UNNAMED",
+                "--add-opens=java.base/java.net=ALL-UNNAMED",
+                "--add-opens=java.base/java.nio=ALL-UNNAMED",
+                "--add-opens=java.base/java.security=ALL-UNNAMED",
+                "--add-opens=java.base/java.text=ALL-UNNAMED",
+                "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",
+                "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+                "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+            )
+        }
+    }
     lint {
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AutoboxingStateCreation")
         abortOnError = false
@@ -92,6 +112,8 @@ dependencies {
     testImplementation(libs.androidx.junit)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.work.testing)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -170,7 +192,7 @@ tasks.register("verifyCoverage") {
         val total = missed + covered
         if (total == 0L) throw GradleException("Coverage measured zero classes; gate is vacuous")
         val ratio = covered.toDouble() / total.toDouble()
-        val floor = 0.07
+        val floor = 0.15
         println("Instruction coverage: ${String.format("%.1f%%", ratio * 100)} (floor ${String.format("%.0f%%", floor * 100)})")
         if (ratio < floor) {
             throw GradleException("Instruction coverage ${ratio * 100}% is below the ${floor * 100}% floor")
