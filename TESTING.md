@@ -92,7 +92,7 @@ Developers and QA can run the unit test suite and coverage reports via Gradle:
 
 CI enforces the following; a red gate blocks merge:
 
-1. Unit tests, coverage report and the 7% instruction-coverage floor all pass. Coverage includes
+1. Unit tests, coverage report and the 15% instruction-coverage floor all pass. Coverage includes
    `feature/` and `ui/` — those packages are no longer excluded.
 2. The debug APK and the instrumented-test APK both compile.
 3. Room migration tests run on an emulator for 1→2, 2→3 and 3→4, including a
