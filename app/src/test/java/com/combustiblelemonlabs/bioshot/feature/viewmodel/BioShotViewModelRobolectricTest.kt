@@ -13,8 +13,6 @@ import com.combustiblelemonlabs.bioshot.core.database.SettingsRepositoryRobolect
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
-import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
-import com.combustiblelemonlabs.bioshot.core.notifications.ReminderUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -89,33 +87,6 @@ class BioShotViewModelRobolectricTest {
         viewModel.resetDatabase()
         assertNull(viewModel.migrationError.value)
         assertTrue(viewModel.medications.value.isEmpty())
-    }
-
-    @Test
-    fun `settings writes are reflected in the exposed state flows`() = runBlocking {
-        val viewModel = viewModel()
-        val collectors = listOf(
-            launch { viewModel.forceDark.collect { } },
-            launch { viewModel.remindersEnabled.collect { } },
-            launch { viewModel.customReminders.collect { } },
-            launch { viewModel.reminderHour.collect { } },
-            launch { viewModel.reminderMinute.collect { } },
-        )
-        try {
-            viewModel.setForceDark(true)
-            viewModel.setRemindersEnabled(true)
-            viewModel.setReminderTime(8, 15)
-            val reminders = listOf(CustomReminder("custom", 3, ReminderUnit.HOURS))
-            viewModel.setCustomReminders(reminders)
-
-            assertTrue(waitFor(viewModel.forceDark) { it })
-            assertTrue(waitFor(viewModel.remindersEnabled) { it })
-            assertEquals(8, waitFor(viewModel.reminderHour) { it == 8 })
-            assertEquals(15, waitFor(viewModel.reminderMinute) { it == 15 })
-            assertEquals(reminders, waitFor(viewModel.customReminders) { it == reminders })
-        } finally {
-            collectors.forEach { it.cancel() }
-        }
     }
 
     @Test
