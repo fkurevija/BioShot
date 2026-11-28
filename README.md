@@ -42,6 +42,9 @@ BioShot follows **Clean Architecture** principles and **MVVM** design patterns:
 - **Local Database**: Room Database with robust pre-migration backups and safe schema migrations (`v1` to `v4`).
 - **Testing**: JUnit 4, Kotlin Coroutines Test, JaCoCo Code Coverage.
 
+- **Hardening seams**: `BackupCoordinator` is the single owner of the database path, schema version, pre-migration backup and transactional import (Room tables plus DataStore settings); injectable use cases own backup, import and reminder rescheduling; Navigation 3 owns destination/back stack and the medication edit target.
+
+
 ---
 
 ## 📈 Pharmacokinetic (PK) Modeling

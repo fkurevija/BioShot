@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,25 +20,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
-import com.combustiblelemonlabs.bioshot.core.database.DatabaseBackupManager
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
-import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
-import com.combustiblelemonlabs.bioshot.core.notifications.NotificationScheduler
 import com.combustiblelemonlabs.bioshot.core.notifications.ReminderUnit
-import com.combustiblelemonlabs.bioshot.core.schedule.ScheduleEngine
+import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.core.usecase.BackupConflictStrategy
+import com.combustiblelemonlabs.bioshot.core.usecase.BackupCoordinatorAdapter
+import com.combustiblelemonlabs.bioshot.core.usecase.CreateBackupUseCase
+import com.combustiblelemonlabs.bioshot.core.usecase.ImportBackupUseCase
+import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import com.combustiblelemonlabs.bioshot.feature.settings.components.ConflictStrategy
 import com.combustiblelemonlabs.bioshot.feature.settings.components.DoctorReportSection
 import com.combustiblelemonlabs.bioshot.feature.settings.components.ImportDataDialog
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -63,10 +61,20 @@ fun DoctorExportAndSettingsScreen(
     onResetDatabase: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
 
-    var pendingBackupFile by remember { mutableStateOf<File?>(null) }
-    var showExportDialog by remember { mutableStateOf(value = false) }
+    val backupClient = remember(appContext) { BackupCoordinatorAdapter(appContext) }
+    val importBackupUseCase = remember(backupClient) { ImportBackupUseCase(backupClient) }
+    val createBackupUseCase = remember(backupClient) { CreateBackupUseCase(backupClient) }
+    val rescheduleUseCase = remember(appContext) {
+        RescheduleRemindersUseCase(WorkManagerReminderScheduler(appContext))
+    }
+
+    // Store the path rather than the File so the pending export survives recreation.
+    var pendingBackupFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingBackupFile = pendingBackupFilePath?.let(::File)
+    var showExportDialog by rememberSaveable { mutableStateOf(value = false) }
     var showImportDialog by remember { mutableStateOf(value = false) }
 
     val saveFileLauncher = rememberLauncherForActivityResult(
@@ -85,7 +93,7 @@ fun DoctorExportAndSettingsScreen(
                 android.widget.Toast.makeText(context, "Failed to save backup file", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
-        pendingBackupFile = null
+        pendingBackupFilePath = null
     }
 
     if (showImportDialog) {
@@ -93,75 +101,30 @@ fun DoctorExportAndSettingsScreen(
             onDismiss = { showImportDialog = false },
             onImportConfirmed = { uri, conflictStrategy ->
                 scope.launch {
-                    try {
-                        val jsonString = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        if (!jsonString.isNullOrBlank()) {
-                            val jsonObject = Json.parseToJsonElement(jsonString).jsonObject
-                            val tables = jsonObject["tables"]?.jsonObject
-
-                            val db = BioShotDatabase.getDatabase(context)
-
-                            if (conflictStrategy == ConflictStrategy.OVERWRITE) {
-                                db.medicationDao().getAllMedicationsList().forEach { db.medicationDao().deleteMedication(it) }
-                                db.injectionLogDao().getAllInjectionLogsList().forEach { db.injectionLogDao().deleteInjectionLog(it) }
-                                db.symptomDao().getAllSymptomEntriesList().forEach { db.symptomDao().deleteSymptomEntry(it) }
-                                db.weightDao().getAllWeightLogsList().forEach { db.weightDao().deleteWeightLog(it) }
-                            }
-
-                            tables?.get("medications")?.jsonArray?.forEach { element ->
-                                val med = Json.decodeFromJsonElement<MedicationEntity>(element)
-                                when (conflictStrategy) {
-                                    ConflictStrategy.MERGE -> db.medicationDao().insertMedication(med.copy(id = 0L))
-                                    ConflictStrategy.OVERWRITE -> db.medicationDao().insertMedication(med)
-                                    ConflictStrategy.SKIP -> {
-                                        if (db.medicationDao().getMedicationById(med.id) == null) {
-                                            db.medicationDao().insertMedication(med)
-                                        }
-                                    }
-                                }
-                            }
-                            tables?.get("injection_logs")?.jsonArray?.forEach { element ->
-                                val log = Json.decodeFromJsonElement<InjectionLogEntity>(element)
-                                when (conflictStrategy) {
-                                    ConflictStrategy.MERGE -> db.injectionLogDao().insertInjectionLog(log.copy(id = 0L))
-                                    ConflictStrategy.OVERWRITE -> db.injectionLogDao().insertInjectionLog(log)
-                                    ConflictStrategy.SKIP -> {
-                                        if (db.injectionLogDao().getInjectionLogById(log.id) == null) {
-                                            db.injectionLogDao().insertInjectionLog(log)
-                                        }
-                                    }
-                                }
-                            }
-                            tables?.get("symptom_entries")?.jsonArray?.forEach { element ->
-                                val symptom = Json.decodeFromJsonElement<SymptomEntryEntity>(element)
-                                when (conflictStrategy) {
-                                    ConflictStrategy.MERGE -> db.symptomDao().insertSymptomEntry(symptom.copy(id = 0L))
-                                    ConflictStrategy.OVERWRITE -> db.symptomDao().insertSymptomEntry(symptom)
-                                    ConflictStrategy.SKIP -> {
-                                        if (db.symptomDao().getSymptomEntryById(symptom.id) == null) {
-                                            db.symptomDao().insertSymptomEntry(symptom)
-                                        }
-                                    }
-                                }
-                            }
-                            tables?.get("weight_logs")?.jsonArray?.forEach { element ->
-                                val weight = Json.decodeFromJsonElement<WeightLogEntity>(element)
-                                when (conflictStrategy) {
-                                    ConflictStrategy.MERGE -> db.weightDao().insertWeightLog(weight.copy(id = 0L))
-                                    ConflictStrategy.OVERWRITE -> db.weightDao().insertWeightLog(weight)
-                                    ConflictStrategy.SKIP -> {
-                                        if (db.weightDao().getWeightLogById(weight.id) == null) {
-                                            db.weightDao().insertWeightLog(weight)
-                                        }
-                                    }
-                                }
-                            }
-
-                            android.widget.Toast.makeText(context, "Data imported successfully!", android.widget.Toast.LENGTH_LONG).show()
-                        }
+                    val jsonString = try {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                     } catch (e: Exception) {
-                        e.printStackTrace()
-                        android.widget.Toast.makeText(context, "Import failed: ${e.localizedMessage}", android.widget.Toast.LENGTH_LONG).show()
+                        null
+                    }
+                    if (jsonString.isNullOrBlank()) {
+                        android.widget.Toast.makeText(context, "Import failed: could not read file", android.widget.Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+
+                    val strategy = when (conflictStrategy) {
+                        ConflictStrategy.MERGE -> BackupConflictStrategy.MERGE
+                        ConflictStrategy.OVERWRITE -> BackupConflictStrategy.OVERWRITE
+                        ConflictStrategy.SKIP -> BackupConflictStrategy.SKIP
+                    }
+                    val result = importBackupUseCase(jsonString, strategy)
+                    if (result.isSuccess) {
+                        android.widget.Toast.makeText(context, "Data imported successfully!", android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Import failed: ${result.exceptionOrNull()?.localizedMessage}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -172,7 +135,7 @@ fun DoctorExportAndSettingsScreen(
         AlertDialog(
             onDismissRequest = {
                 showExportDialog = false
-                pendingBackupFile = null
+                pendingBackupFilePath = null
             },
             title = { Text("Export Data Backup") },
             text = { Text("Choose how you would like to export your BioShot data backup file.") },
@@ -199,7 +162,7 @@ fun DoctorExportAndSettingsScreen(
                             }
                             context.startActivity(shareIntent)
                         }
-                        pendingBackupFile = null
+                        pendingBackupFilePath = null
                     }
                 ) {
                     Text("Share")
@@ -271,28 +234,14 @@ fun DoctorExportAndSettingsScreen(
                         newHour: Int = reminderHour,
                         newMinute: Int = reminderMinute
                     ) {
-                        val med = medications.firstOrNull()
-                        val log = injectionLogs.firstOrNull()
-                        if ((med != null) && enabled && (remindersList.isNotEmpty())) {
-                            val lastTime = log?.timestamp ?: med.createdAt
-                            val nextDose = ScheduleEngine.calculateNextInjection(
-                                lastInjectionDate = lastTime,
-                                scheduleType = med.frequency,
-                                customIntervalDays = med.customIntervalDays
-                            ).nextTimestamp
-                            NotificationScheduler.scheduleReminders(
-                                context = context,
-                                nextDoseTimeMs = nextDose,
-                                medicationName = med.name,
-                                dosage = med.dosage,
-                                remindersEnabled = true,
-                                reminders = remindersList,
-                                preferredHour = newHour,
-                                preferredMinute = newMinute
-                            )
-                        } else {
-                            NotificationScheduler.cancelReminders(context)
-                        }
+                        rescheduleUseCase(
+                            medications = medications,
+                            injectionLogs = injectionLogs,
+                            remindersEnabled = enabled,
+                            reminders = remindersList,
+                            preferredHour = newHour,
+                            preferredMinute = newMinute,
+                        )
                     }
 
                     var showAddReminderDialog by remember { mutableStateOf(value = false) }
@@ -717,9 +666,9 @@ fun DoctorExportAndSettingsScreen(
                             .fillMaxWidth()
                             .clickable {
                                 scope.launch {
-                                    val backupFile = DatabaseBackupManager.createManualBackup(context)
+                                    val backupFile = createBackupUseCase().getOrNull()
                                     if (backupFile != null) {
-                                        pendingBackupFile = backupFile
+                                        pendingBackupFilePath = backupFile.absolutePath
                                         showExportDialog = true
                                     } else {
                                         android.widget.Toast.makeText(context, "No data to backup yet", android.widget.Toast.LENGTH_SHORT).show()
