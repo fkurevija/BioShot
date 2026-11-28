@@ -22,52 +22,70 @@ import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
+import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BioShotViewModel(application: Application) : AndroidViewModel(application) {
+
+    private data class Repositories(
+        val medication: MedicationRepository,
+        val injectionLog: InjectionLogRepository,
+        val symptom: SymptomRepository,
+        val weight: WeightRepository
+    )
 
     private val appContext = application
 
-    /** Set when a database migration failed and the app fell back to an empty database. */
-    val migrationError: MutableStateFlow<String?> = MutableStateFlow(null)
+    private val _migrationError = MutableStateFlow<String?>(null)
+
+    /** Set when a migration failed; the database file is deliberately kept for manual recovery. */
+    val migrationError: StateFlow<String?> = _migrationError.asStateFlow()
 
     private var database: BioShotDatabase? = null
-    private var medicationRepository: MedicationRepository? = null
-    private var injectionLogRepository: InjectionLogRepository? = null
-    private var symptomRepository: SymptomRepository? = null
-    private var weightRepository: WeightRepository? = null
+    private val repositories = MutableStateFlow<Repositories?>(null)
 
     val settingsRepository = SettingsRepository(appContext)
+
+    private val rescheduleReminders = RescheduleRemindersUseCase(
+        WorkManagerReminderScheduler(appContext)
+    )
 
     init {
         initDatabaseAndRepositories()
     }
 
     private fun initDatabaseAndRepositories() {
-        try {
-            database = BioShotDatabase.getDatabase(appContext)
+        val db = try {
+            BioShotDatabase.getDatabase(appContext)
         } catch (e: DatabaseMigrationException) {
-            migrationError.value = e.message
-            BioShotDatabase.recreateDatabase(appContext)
-            database = BioShotDatabase.getDatabase(appContext)
+            // Surface the error and keep the DB file. Auto-recreation destroyed user data.
+            _migrationError.value = e.message
+            return
         }
-        val db = database
-        if (db != null) {
-            medicationRepository = DefaultMedicationRepository(db.medicationDao())
-            injectionLogRepository = DefaultInjectionLogRepository(db.injectionLogDao())
-            symptomRepository = DefaultSymptomRepository(db.symptomDao())
-            weightRepository = DefaultWeightRepository(db.weightDao())
-        }
+        database = db
+        repositories.value = Repositories(
+            medication = DefaultMedicationRepository(db.medicationDao()),
+            injectionLog = DefaultInjectionLogRepository(db.injectionLogDao()),
+            symptom = DefaultSymptomRepository(db.symptomDao()),
+            weight = DefaultWeightRepository(db.weightDao())
+        )
     }
 
-    /** Drops all data and recreates the database from scratch. Last-resort recovery. */
+    /** Drops all data and recreates the database from scratch. Only call after user confirmation. */
     fun resetDatabase() {
+        repositories.value = null
         database = null
-        migrationError.value = null
+        _migrationError.value = null
         BioShotDatabase.recreateDatabase(appContext)
         initDatabaseAndRepositories()
     }
@@ -75,15 +93,15 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
     /** Verifies database integrity. */
     fun checkDatabaseErrors() {
         viewModelScope.launch {
-            if (migrationError.value != null) return@launch
+            if (_migrationError.value != null) return@launch
             try {
                 database?.openHelper?.readableDatabase?.query("SELECT 1")?.use { cursor ->
                     cursor.moveToFirst()
                 }
             } catch (e: DatabaseMigrationException) {
-                migrationError.value = e.message
+                _migrationError.value = e.message
             } catch (e: Exception) {
-                migrationError.value = e.message ?: "Database check failed with an unknown error"
+                _migrationError.value = e.message ?: "Database check failed with an unknown error"
             }
         }
     }
@@ -115,25 +133,25 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { settingsRepository.setReminderTime(hour, minute) }
     }
 
-    val medications: StateFlow<List<MedicationEntity>> = medicationRepository?.getAllMedications()
-        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        ?: MutableStateFlow(emptyList())
+    val medications: StateFlow<List<MedicationEntity>> = repositories
+        .flatMapLatest { it?.medication?.getAllMedications() ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val injectionLogs: StateFlow<List<InjectionLogEntity>> = injectionLogRepository?.getAllInjectionLogs()
-        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        ?: MutableStateFlow(emptyList())
+    val injectionLogs: StateFlow<List<InjectionLogEntity>> = repositories
+        .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val symptomEntries: StateFlow<List<SymptomEntryEntity>> = symptomRepository?.getAllSymptomEntries()
-        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        ?: MutableStateFlow(emptyList())
+    val symptomEntries: StateFlow<List<SymptomEntryEntity>> = repositories
+        .flatMapLatest { it?.symptom?.getAllSymptomEntries() ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val weightLogs: StateFlow<List<WeightLogEntity>> = weightRepository?.getAllWeightLogs()
-        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        ?: MutableStateFlow(emptyList())
+    val weightLogs: StateFlow<List<WeightLogEntity>> = repositories
+        .flatMapLatest { it?.weight?.getAllWeightLogs() ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun insertMedication(name: String, dosage: String, frequency: ScheduleType, customIntervalDays: Int, deviceType: DeviceType, notes: String?) {
         viewModelScope.launch {
-            medicationRepository?.insertMedication(
+            repositories.value?.medication?.insertMedication(
                 MedicationEntity(
                     name = name,
                     dosage = dosage,
@@ -148,48 +166,57 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateMedication(medication: MedicationEntity) {
         viewModelScope.launch {
-            medicationRepository?.updateMedication(medication)
+            repositories.value?.medication?.updateMedication(medication)
         }
     }
 
     fun deleteMedication(medication: MedicationEntity) {
         viewModelScope.launch {
-            medicationRepository?.deleteMedication(medication)
+            repositories.value?.medication?.deleteMedication(medication)
         }
     }
 
     fun insertInjectionLog(medicationId: Long, site: InjectionSite, dosageGiven: String, lotNumber: String?, notes: String?, painLevel: Int?, sideEffects: List<String>, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
-            injectionLogRepository?.insertInjectionLog(
-                InjectionLogEntity(
-                    medicationId = medicationId,
-                    timestamp = timestamp,
-                    site = site,
-                    dosageGiven = dosageGiven,
-                    lotNumber = lotNumber,
-                    notes = notes,
-                    painLevel = painLevel?.coerceIn(0, 10),
-                    sideEffects = sideEffects
-                )
+            val entry = InjectionLogEntity(
+                medicationId = medicationId,
+                timestamp = timestamp,
+                site = site,
+                dosageGiven = dosageGiven,
+                lotNumber = lotNumber,
+                notes = notes,
+                painLevel = painLevel?.coerceIn(0, 10),
+                sideEffects = sideEffects
+            )
+            repositories.value?.injectionLog?.insertInjectionLog(entry)
+            // A new injection changes the next dose, so refresh every medication's
+            // reminders instead of leaving work scheduled for the previous dose.
+            rescheduleReminders(
+                medications = medications.value,
+                injectionLogs = injectionLogs.value + entry,
+                remindersEnabled = remindersEnabled.value,
+                reminders = customReminders.value,
+                preferredHour = reminderHour.value,
+                preferredMinute = reminderMinute.value,
             )
         }
     }
 
     fun deleteInjectionLog(log: InjectionLogEntity) {
         viewModelScope.launch {
-            injectionLogRepository?.deleteInjectionLog(log)
+            repositories.value?.injectionLog?.deleteInjectionLog(log)
         }
     }
 
     fun updateInjectionLog(log: InjectionLogEntity) {
         viewModelScope.launch {
-            injectionLogRepository?.updateInjectionLog(log)
+            repositories.value?.injectionLog?.updateInjectionLog(log)
         }
     }
 
     fun insertSymptomEntry(severity: Int, symptomName: String, notes: String?, tags: List<String>) {
         viewModelScope.launch {
-            symptomRepository?.insertSymptomEntry(
+            repositories.value?.symptom?.insertSymptomEntry(
                 SymptomEntryEntity(
                     severity = severity.coerceIn(1, 10),
                     symptomName = symptomName,
@@ -202,13 +229,13 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteSymptomEntry(entry: SymptomEntryEntity) {
         viewModelScope.launch {
-            symptomRepository?.deleteSymptomEntry(entry)
+            repositories.value?.symptom?.deleteSymptomEntry(entry)
         }
     }
 
     fun insertWeightLog(weight: Double, unit: String, bodyFatPercentage: Double?, waistCm: Double?, notes: String?, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
-            weightRepository?.insertWeightLog(
+            repositories.value?.weight?.insertWeightLog(
                 WeightLogEntity(
                     timestamp = timestamp,
                     weight = weight,
@@ -223,7 +250,7 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteWeightLog(log: WeightLogEntity) {
         viewModelScope.launch {
-            weightRepository?.deleteWeightLog(log)
+            repositories.value?.weight?.deleteWeightLog(log)
         }
     }
 }

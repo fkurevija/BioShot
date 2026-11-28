@@ -5,31 +5,42 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface MedicationDao {
+abstract class MedicationDao {
     @Query("SELECT * FROM medications ORDER BY createdAt DESC")
-    fun getAllMedications(): Flow<List<MedicationEntity>>
+    abstract fun getAllMedications(): Flow<List<MedicationEntity>>
 
     @Query("SELECT * FROM medications ORDER BY createdAt DESC")
-    suspend fun getAllMedicationsList(): List<MedicationEntity>
+    abstract suspend fun getAllMedicationsList(): List<MedicationEntity>
 
     @Query("SELECT * FROM medications WHERE id = :medicationId")
-    suspend fun getMedicationById(medicationId: Long): MedicationEntity?
+    abstract suspend fun getMedicationById(medicationId: Long): MedicationEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMedication(medication: MedicationEntity): Long
+    abstract suspend fun insertMedication(medication: MedicationEntity): Long
 
     @Update
-    suspend fun updateMedication(medication: MedicationEntity)
+    abstract suspend fun updateMedication(medication: MedicationEntity)
 
     @Query("DELETE FROM injection_logs WHERE medicationId = :medicationId")
-    suspend fun deleteInjectionLogsForMedication(medicationId: Long)
+    abstract suspend fun deleteInjectionLogsForMedication(medicationId: Long)
 
     @Delete
-    suspend fun deleteMedication(medication: MedicationEntity)
+    abstract suspend fun deleteMedicationRow(medication: MedicationEntity)
+
+    @Query("DELETE FROM medications")
+    abstract suspend fun deleteAllMedications()
+
+    /** Removes the medication and its logs atomically; no partial state is observable. */
+    @Transaction
+    open suspend fun deleteMedication(medication: MedicationEntity) {
+        deleteInjectionLogsForMedication(medication.id)
+        deleteMedicationRow(medication)
+    }
 }
 
 @Dao
@@ -54,6 +65,9 @@ interface InjectionLogDao {
 
     @Delete
     suspend fun deleteInjectionLog(log: InjectionLogEntity)
+
+    @Query("DELETE FROM injection_logs")
+    suspend fun deleteAllInjectionLogs()
 }
 
 @Dao
@@ -75,6 +89,9 @@ interface SymptomDao {
 
     @Delete
     suspend fun deleteSymptomEntry(entry: SymptomEntryEntity)
+
+    @Query("DELETE FROM symptom_entries")
+    suspend fun deleteAllSymptomEntries()
 }
 
 @Dao
@@ -96,4 +113,7 @@ interface WeightDao {
 
     @Delete
     suspend fun deleteWeightLog(log: WeightLogEntity)
+
+    @Query("DELETE FROM weight_logs")
+    suspend fun deleteAllWeightLogs()
 }

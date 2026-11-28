@@ -10,9 +10,16 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 
 private val Context.bioshotDataStore: DataStore<Preferences> by preferencesDataStore(name = "bioshot_settings")
 
@@ -81,6 +88,29 @@ class SettingsRepository(private val context: Context) {
         dataStore.edit { prefs ->
             prefs[reminderHourKey] = hour
             prefs[reminderMinuteKey] = minute
+        }
+    }
+
+    /** Raw settings snapshot for backup/restore. Only persisted keys are emitted. */
+    suspend fun exportSettingsJson(): JsonObject {
+        val prefs = dataStore.data.first()
+        return buildJsonObject {
+            prefs[forceDarkKey]?.let { put("forceDark", JsonPrimitive(it)) }
+            prefs[remindersEnabledKey]?.let { put("remindersEnabled", JsonPrimitive(it)) }
+            prefs[customRemindersListKey]?.let { put("customRemindersList", JsonPrimitive(it)) }
+            prefs[reminderHourKey]?.let { put("reminderHour", JsonPrimitive(it)) }
+            prefs[reminderMinuteKey]?.let { put("reminderMinute", JsonPrimitive(it)) }
+        }
+    }
+
+    /** Restores a settings snapshot; unknown or malformed keys are ignored. */
+    suspend fun importSettingsJson(settings: JsonObject) {
+        dataStore.edit { prefs ->
+            settings["forceDark"]?.let { prefs[forceDarkKey] = it.jsonPrimitive.boolean }
+            settings["remindersEnabled"]?.let { prefs[remindersEnabledKey] = it.jsonPrimitive.boolean }
+            settings["customRemindersList"]?.let { prefs[customRemindersListKey] = it.jsonPrimitive.content }
+            settings["reminderHour"]?.let { prefs[reminderHourKey] = it.jsonPrimitive.int }
+            settings["reminderMinute"]?.let { prefs[reminderMinuteKey] = it.jsonPrimitive.int }
         }
     }
 }

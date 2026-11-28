@@ -1,5 +1,6 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
@@ -9,7 +10,6 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.serialization.json.Json
-import java.io.File
 
 @Database(
     entities = [
@@ -35,71 +35,63 @@ abstract class BioShotDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): BioShotDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = buildDatabase(context.applicationContext)
-                INSTANCE = instance
-                instance
+                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
             }
         }
 
         private fun buildDatabase(context: Context): BioShotDatabase {
-            // Pre-migration backup: if an older database exists, export all data before
-            // Room runs migrations. Backup failures are non-fatal; migration proceeds regardless.
-            val currentVersion = getExistingDatabaseVersion(context)
-            if (currentVersion > 0 && currentVersion < 3) {
-                try {
-                    DatabaseBackupManager.backupBeforeMigration(context, currentVersion)
-                } catch (_: Exception) {
-                    // Non-fatal: we tried.
+            try {
+                // A verified backup is a precondition for migration, not a best-effort side effect.
+                val currentVersion = getExistingDatabaseVersion(context)
+                if (currentVersion > 0 && currentVersion < BackupCoordinator.SCHEMA_VERSION) {
+                    BackupCoordinator.backupBeforeMigration(context, currentVersion).getOrThrow()
                 }
-            }
-
-            val builder = Room.databaseBuilder(
-                context,
-                BioShotDatabase::class.java,
-                "bioshot_database"
-            )
-                .addMigrations(migration1To2, migration2To3, migration3To4)
-
-            return try {
-                builder.build()
+                return Room.databaseBuilder(
+                    context,
+                    BioShotDatabase::class.java,
+                    BackupCoordinator.DB_NAME
+                )
+                    .addMigrations(migration1To2, migration2To3, migration3To4)
+                    .build()
             } catch (e: Exception) {
+                // Never delete the database here: a failed migration must leave user data in place
+                // with its pre-migration backup available for manual recovery.
                 throw DatabaseMigrationException(
-                    "Room database migration failed. Your data backup is in the app's " +
-                            "files directory under bioshot_backups/.",
+                    "Database migration failed. Your data and its pre-migration backup have " +
+                            "been kept in the app's files directory under bioshot_backups/.",
                     e
                 )
             }
         }
 
         private fun getExistingDatabaseVersion(context: Context): Int {
-            val dbFile = File(context.filesDir, "bioshot_database")
+            // Room writes to context.getDatabasePath, not filesDir. Probing the wrong path silently
+            // reported version 0 and skipped the safety backup.
+            val dbFile = context.getDatabasePath(BackupCoordinator.DB_NAME)
             if (!dbFile.exists()) return 0
-            val db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
             return try {
-                val cursor = db.rawQuery("PRAGMA user_version", null)
-                try {
+                db.rawQuery("PRAGMA user_version", null).use { cursor ->
                     if (cursor.moveToFirst()) cursor.getInt(0) else 0
-                } finally {
-                    cursor.close()
                 }
             } finally {
                 db.close()
             }
         }
 
-        /** Drops the database file and clears the singleton so it can be recreated empty. */
+        /** Explicitly drops the database file. Only called after user confirmation via resetDatabase. */
         fun recreateDatabase(context: Context) {
+            INSTANCE?.close()
             INSTANCE = null
-            context.getDatabasePath("bioshot_database").delete()
-            context.getDatabasePath("bioshot_database-wal").delete()
-            context.getDatabasePath("bioshot_database-shm").delete()
+            context.getDatabasePath(BackupCoordinator.DB_NAME).delete()
+            context.getDatabasePath("${BackupCoordinator.DB_NAME}-wal").delete()
+            context.getDatabasePath("${BackupCoordinator.DB_NAME}-shm").delete()
         }
 
         private val migration1To2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                // Introduce the new typed list columns first, then backfill from the legacy
-                // comma-separated CSV columns. The legacy columns are left in place (harmless
-                // extra columns) because DROP COLUMN is not supported on older SQLite versions.
+                // Real v1 databases may carry the old comma-separated columns. Decode them and
+                // remove the legacy columns so the resulting schema matches the exported v2 schema.
                 database.execSQL("ALTER TABLE injection_logs ADD COLUMN sideEffects TEXT NOT NULL DEFAULT '[]'")
                 database.execSQL("ALTER TABLE symptom_entries ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
 
@@ -124,36 +116,101 @@ abstract class BioShotDatabase : RoomDatabase() {
             }
         }
 
+        private data class LegacyColumn(
+            val name: String,
+            val type: String,
+            val notNull: Boolean,
+            val primaryKey: Boolean
+        )
+
         private fun convertLegacyColumn(
             database: SupportSQLiteDatabase,
             table: String,
             legacyColumn: String,
             targetColumn: String
         ) {
-            val cursor = database.query("SELECT id, $legacyColumn FROM $table WHERE $legacyColumn IS NOT NULL")
-            try {
-                val idIndex = cursor.getColumnIndexOrThrow("id")
-                val csvIndex = cursor.getColumnIndexOrThrow(legacyColumn)
+            if (!columnExists(database, table, legacyColumn)) return
+
+            val columns = mutableListOf<LegacyColumn>()
+            database.query("PRAGMA table_info($table)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                val typeIndex = cursor.getColumnIndexOrThrow("type")
+                val notNullIndex = cursor.getColumnIndexOrThrow("notnull")
+                val pkIndex = cursor.getColumnIndexOrThrow("pk")
                 while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idIndex)
-                    var legacyCsv = cursor.getString(csvIndex)
-                    val list = if (legacyCsv.isNullOrBlank()) {
-                        emptyList()
-                    } else {
-                        // Best-effort: if an old row happened to already contain valid JSON, decode it;
-                        // otherwise treat it as the old comma-separated format.
-                        try {
-                            Json.decodeFromString<List<String>>(legacyCsv)
-                        } catch (cause: Exception) {
-                            legacyCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    columns.add(
+                        LegacyColumn(
+                            name = cursor.getString(nameIndex),
+                            type = cursor.getString(typeIndex),
+                            notNull = cursor.getInt(notNullIndex) == 1,
+                            primaryKey = cursor.getInt(pkIndex) > 0
+                        )
+                    )
+                }
+            }
+
+            // Rebuild instead of DROP COLUMN so the migration also works on Android versions whose
+            // bundled SQLite predates ALTER TABLE ... DROP COLUMN (SQLite 3.35).
+            val kept = columns.filter { it.name != legacyColumn }
+            val rebuilt = "${table}_v2_migration"
+            val definition = kept.joinToString(", ") { column ->
+                val base = "`${column.name}` ${column.type}"
+                when {
+                    column.primaryKey -> "$base PRIMARY KEY AUTOINCREMENT NOT NULL"
+                    column.notNull -> "$base NOT NULL"
+                    else -> base
+                }
+            }
+            database.execSQL("CREATE TABLE `$rebuilt` ($definition)")
+
+            val projection = columns.joinToString(", ") { "`${it.name}`" }
+            val cursor = database.query("SELECT $projection FROM `$table`")
+            try {
+                val legacyIndex = columns.indexOfFirst { it.name == legacyColumn }
+                while (cursor.moveToNext()) {
+                    val values = ContentValues()
+                    for (i in columns.indices) {
+                        val name = columns[i].name
+                        if (i == legacyIndex) {
+                            val legacyValue = if (cursor.isNull(i)) null else cursor.getString(i)
+                            values.put(targetColumn, convertLegacyValue(legacyValue))
+                        } else if (cursor.isNull(i)) {
+                            values.putNull(name)
+                        } else {
+                            values.put(name, cursor.getString(i))
                         }
                     }
-                    val json = Json.encodeToString(list)
-                    database.execSQL("UPDATE $table SET $targetColumn = ? WHERE id = ?", arrayOf(json, id))
+                    database.insert(rebuilt, SQLiteDatabase.CONFLICT_REPLACE, values)
                 }
             } finally {
                 cursor.close()
             }
+            database.execSQL("DROP TABLE `$table`")
+            database.execSQL("ALTER TABLE `$rebuilt` RENAME TO `$table`")
+        }
+
+        private fun convertLegacyValue(legacyValue: String?): String {
+            if (legacyValue.isNullOrBlank()) return "[]"
+            return try {
+                // A row may already hold JSON from a partially applied migration.
+                Json.decodeFromString<List<String>>(legacyValue)
+            } catch (_: Exception) {
+                legacyValue.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            }.let { Json.encodeToString(it) }
+        }
+
+        private fun columnExists(
+            database: SupportSQLiteDatabase,
+            table: String,
+            column: String
+        ): Boolean {
+            database.query("PRAGMA table_info($table)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == column) return true
+                }
+            }
+            return false
         }
     }
 }
