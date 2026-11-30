@@ -14,17 +14,6 @@
 
 ---
 
-## 📸 Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="BioShot dashboard" width="280" />
-  <img src="docs/screenshots/setup-wizard.png" alt="BioShot medication setup wizard" width="280" />
-</p>
-
-*Dashboard with next-dose countdown and medication setup wizard (captured on an Android emulator).*
-
----
-
 ## 📑 Table of Contents
 - [Key Features](#-key-features)
 - [Architecture & Tech Stack](#-architecture--tech-stack)
@@ -66,11 +55,6 @@ BioShot follows **Clean Architecture** principles and **MVVM** design patterns:
 ---
 
 ## 📈 Pharmacokinetic (PK) Modeling
-
-<p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="BioShot dashboard - PK countdown" width="260" />
-</p>
-*Dashboard showing the next-dose countdown derived from the PK model.*
 
 BioShot models serum concentration over time using first-order absorption and elimination equations:
 
