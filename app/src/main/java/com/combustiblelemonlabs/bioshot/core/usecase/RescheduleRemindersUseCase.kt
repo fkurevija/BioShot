@@ -3,7 +3,7 @@ package com.combustiblelemonlabs.bioshot.core.usecase
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
-import com.combustiblelemonlabs.bioshot.core.schedule.ScheduleEngine
+import com.combustiblelemonlabs.bioshot.core.schedule.NextDoseResolver
 
 /**
  * Recomputes the next dose for every medication from the newest injection log for that medication
@@ -25,16 +25,9 @@ class RescheduleRemindersUseCase(
         if (!remindersEnabled || reminders.isEmpty() || medications.isEmpty()) return
 
         medications.forEach { medication ->
-            val newestLog = injectionLogs
-                .asSequence()
-                .filter { it.medicationId == medication.id }
-                .maxByOrNull { it.timestamp }
-            val lastInjectionTime = newestLog?.timestamp ?: medication.createdAt
-            val nextDose = ScheduleEngine.calculateNextInjection(
-                lastInjectionDate = lastInjectionTime,
-                scheduleType = medication.frequency,
-                customIntervalDays = medication.customIntervalDays,
-            ).nextTimestamp
+            // Same resolver the dashboard uses: a log is keyed by medicationId, never by
+            // list position, and loading intervals reach ScheduleEngine through one path.
+            val nextDose = NextDoseResolver.forMedication(medication, injectionLogs).nextDoseTime
 
             scheduler.scheduleReminders(
                 ReminderScheduleRequest(

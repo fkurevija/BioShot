@@ -136,20 +136,34 @@ fun BioShotNavGraph(
                         val initialMedication = medications.firstOrNull { it.id == key.medicationId }
                         MedicationSetupWizardScreen(
                             initialMedication = initialMedication,
-                            onSaveMedication = { name, dosage, freq, customDays, device, notes ->
+                            onSaveMedication = { draft ->
                                 if (initialMedication != null) {
                                     viewModel.updateMedication(
                                         initialMedication.copy(
-                                            name = name,
-                                            dosage = dosage,
-                                            frequency = freq,
-                                            customIntervalDays = customDays,
-                                            deviceType = device,
-                                            notes = notes
+                                            name = draft.name,
+                                            dosage = draft.dosage,
+                                            frequency = draft.frequency,
+                                            customIntervalDays = draft.customIntervalDays,
+                                            deviceType = draft.deviceType,
+                                            notes = draft.notes,
+                                            isInitialLoadingDose = draft.isInitialLoadingDose,
+                                            loadingDoseAmount = draft.dosage.takeIf { draft.isInitialLoadingDose },
+                                            inventoryCount = draft.inventoryCount,
+                                            expirationDate = draft.expirationDate,
                                         )
                                     )
                                 } else {
-                                    viewModel.insertMedication(name, dosage, freq, customDays, device, notes)
+                                    viewModel.insertMedication(
+                                        name = draft.name,
+                                        dosage = draft.dosage,
+                                        frequency = draft.frequency,
+                                        customIntervalDays = draft.customIntervalDays,
+                                        deviceType = draft.deviceType,
+                                        notes = draft.notes,
+                                        isInitialLoadingDose = draft.isInitialLoadingDose,
+                                        inventoryCount = draft.inventoryCount,
+                                        expirationDate = draft.expirationDate,
+                                    )
                                 }
                                 pop()
                             },
@@ -203,7 +217,8 @@ fun BioShotNavGraph(
                             onCustomRemindersChanged = { viewModel.setCustomReminders(it) },
                             onReminderTimeChanged = { h, m -> viewModel.setReminderTime(h, m) },
                             onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
-                            onResetDatabase = { viewModel.resetDatabase() }
+                            onResetDatabase = { viewModel.resetDatabase() },
+                            onDataImported = { viewModel.invalidateReminders() }
                         )
                     }
                 }

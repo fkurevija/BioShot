@@ -26,7 +26,7 @@ private val Context.bioshotDataStore: DataStore<Preferences> by preferencesDataS
 /**
  * Repository over DataStore preferences for app settings (dark theme, reminder preferences, notification time).
  */
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
 
     private val dataStore = context.bioshotDataStore
 
@@ -92,7 +92,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** Raw settings snapshot for backup/restore. Only persisted keys are emitted. */
-    suspend fun exportSettingsJson(): JsonObject {
+    override suspend fun exportSettingsJson(): JsonObject {
         val prefs = dataStore.data.first()
         return buildJsonObject {
             prefs[forceDarkKey]?.let { put("forceDark", JsonPrimitive(it)) }
@@ -104,7 +104,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** Restores a settings snapshot; unknown or malformed keys are ignored. */
-    suspend fun importSettingsJson(settings: JsonObject) {
+    override suspend fun importSettingsJson(settings: JsonObject) {
         dataStore.edit { prefs ->
             settings["forceDark"]?.let { prefs[forceDarkKey] = it.jsonPrimitive.boolean }
             settings["remindersEnabled"]?.let { prefs[remindersEnabledKey] = it.jsonPrimitive.boolean }

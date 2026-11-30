@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
         SymptomEntryEntity::class,
         WeightLogEntity::class
     ],
-    version = 4,
+    version = DatabaseSchema.VERSION,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -43,7 +43,7 @@ abstract class BioShotDatabase : RoomDatabase() {
             try {
                 // A verified backup is a precondition for migration, not a best-effort side effect.
                 val currentVersion = getExistingDatabaseVersion(context)
-                if (currentVersion > 0 && currentVersion < BackupCoordinator.SCHEMA_VERSION) {
+                if (currentVersion > 0 && currentVersion < DatabaseSchema.VERSION) {
                     BackupCoordinator.backupBeforeMigration(context, currentVersion).getOrThrow()
                 }
                 return Room.databaseBuilder(
@@ -83,9 +83,25 @@ abstract class BioShotDatabase : RoomDatabase() {
         fun recreateDatabase(context: Context) {
             INSTANCE?.close()
             INSTANCE = null
-            context.getDatabasePath(BackupCoordinator.DB_NAME).delete()
-            context.getDatabasePath("${BackupCoordinator.DB_NAME}-wal").delete()
-            context.getDatabasePath("${BackupCoordinator.DB_NAME}-shm").delete()
+            // Deterministic teardown: wait for Room's IO threads to actually release
+            // database file handles before deleting. Polling on file state is
+            // deterministic; a fixed Thread.sleep() is a timing heuristic that can
+            // still race with Robolectric's shadowed executors (SQLiteCantOpenDatabaseException
+            // code 14 when the next test's Room.databaseBuilder.build() opens the DB).
+            val dbFile = context.getDatabasePath(BackupCoordinator.DB_NAME)
+            val parent = dbFile.parentFile ?: return
+            parent.mkdirs()
+            val files = listOf(
+                dbFile,
+                context.getDatabasePath("${BackupCoordinator.DB_NAME}-wal"),
+                context.getDatabasePath("${BackupCoordinator.DB_NAME}-shm")
+            )
+            files.forEach { it.delete() }
+            val deadline = System.currentTimeMillis() + 5000
+            while (System.currentTimeMillis() < deadline && files.any { it.exists() }) {
+                Thread.sleep(10)
+                files.forEach { it.delete() }
+            }
         }
 
         private val migration1To2 = object : Migration(1, 2) {
@@ -106,7 +122,7 @@ abstract class BioShotDatabase : RoomDatabase() {
             }
         }
 
-        private val migration3To4 = object : Migration(3, 4) {
+        private val migration3To4 = object : Migration(3, DatabaseSchema.VERSION) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE medications ADD COLUMN isInitialLoadingDose INTEGER NOT NULL DEFAULT 0")
                 database.execSQL("ALTER TABLE medications ADD COLUMN loadingDoseAmount TEXT")

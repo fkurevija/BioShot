@@ -26,4 +26,29 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Android Lint
-        run: ./gradlew lintDebug
+        run: ./gradlew lintDebug --no-daemon
+
+      # abortOnError=true makes lintDebug fail on errors; parse the report as a second,
+      # explicit surface so a missing report or a suppressed error cannot look green.
+      - name: Surface lint errors
+        if: always()
+        run: |
+          report="app/build/reports/lint-results-debug.txt"
+          if [ ! -f "$report" ]; then
+            echo "No lint report was produced"
+            exit 1
+          fi
+          errors=$(grep -c "Error:" "$report" || true)
+          echo "Lint errors in report: $errors"
+          if [ "$errors" -ne 0 ]; then
+            grep "Error:" "$report"
+            exit 1
+          fi
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: error
