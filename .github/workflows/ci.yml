@@ -95,18 +95,19 @@ jobs:
           profile: Nexus 6
           script: |
             ./gradlew connectedDebugAndroidTest --no-daemon
-            python3 - <<'PY'
-            import glob
-            import xml.etree.ElementTree as ET
-            paths = glob.glob('app/build/outputs/androidTest-results/**/TEST-*.xml', recursive=True)
-            paths += glob.glob('app/build/reports/androidTests/**/*.xml', recursive=True)
-            total = 0
-            for path in set(paths):
-                try:
-                    total += int(ET.parse(path).getroot().get('tests', '0'))
-                except Exception:
-                    pass
-            print('Instrumented tests executed:', total)
-            if total == 0:
-                raise SystemExit('FAIL: zero instrumented tests executed; suite cannot be green')
-            PY
+            total=0
+            for f in app/build/outputs/androidTest-results/**/TEST-*.xml; do
+              [ -f "$f" ] || continue
+              n=$(grep -o 'tests="[0-9]*"' "$f" 2>/dev/null | head -1 | grep -o '[0-9]*')
+              total=$((total + ${n:-0}))
+            done
+            for f in app/build/reports/androidTests/**/*.xml; do
+              [ -f "$f" ] || continue
+              n=$(grep -o 'tests="[0-9]*"' "$f" 2>/dev/null | head -1 | grep -o '[0-9]*')
+              total=$((total + ${n:-0}))
+            done
+            echo "Instrumented tests executed: $total"
+            if [ "$total" -eq 0 ]; then
+              echo "FAIL: zero instrumented tests executed; suite cannot be green"
+              exit 1
+            fi
