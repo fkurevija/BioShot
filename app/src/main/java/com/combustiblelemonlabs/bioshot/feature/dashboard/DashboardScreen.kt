@@ -20,7 +20,7 @@ import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
-import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
+import com.combustiblelemonlabs.bioshot.core.schedule.NextDoseResolver
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.NextDoseCountdownCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.LatestInjectionInfoCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.BiologicHealthTrackerCard
@@ -43,8 +43,14 @@ fun DashboardScreen(
     clock: Clock = Clock.systemDefaultZone()
 ) {
     val scrollState = rememberScrollState()
-    val latestMedication = medications.firstOrNull()
-    val latestLog = injectionLogs.firstOrNull()
+    // The two lists are sorted independently: resolve the dose through an explicit
+    // medicationId instead of zipping the first element of each list.
+    val nextDose = remember(medications, injectionLogs) {
+        NextDoseResolver.soonest(medications, injectionLogs)
+    }
+    val latestMedication = nextDose?.medication
+    val nextDoseLog = nextDose?.lastLog
+    val latestLog = injectionLogs.maxByOrNull { it.timestamp }
 
     var showAddWeightDialog by remember { mutableStateOf(false) }
 
@@ -58,15 +64,7 @@ fun DashboardScreen(
         )
     }
 
-    // Next dose calculation uses the pure helper with an injectable clock.
-    val nextDoseTime = remember(latestMedication, latestLog) {
-        if (latestMedication == null) return@remember null
-        DoseSchedule.nextDoseTime(
-            lastInjectionAt = latestLog?.timestamp ?: latestMedication.createdAt,
-            scheduleType = latestMedication.frequency,
-            customIntervalDays = latestMedication.customIntervalDays
-        )
-    }
+    val nextDoseTime = nextDose?.nextDoseTime
 
     val diffMillis = if (nextDoseTime != null) nextDoseTime - clock.millis() else 0L
 
@@ -118,7 +116,7 @@ fun DashboardScreen(
             // Next Dose Countdown Card
             NextDoseCountdownCard(
                 latestMedication = latestMedication,
-                latestLog = latestLog,
+                latestLog = nextDoseLog,
                 diffMillis = diffMillis,
                 onNavigateToMedications = onNavigateToMedications,
                 onQuickLogClick = onQuickLogClick

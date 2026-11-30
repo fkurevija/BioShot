@@ -25,6 +25,7 @@ import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.pk.PkCalculator
+import com.combustiblelemonlabs.bioshot.core.pk.PkCurvePolicy
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,39 +37,11 @@ fun PkChartScreen(
     modifier: Modifier = Modifier
 ) {
     val latestMed = medications.firstOrNull()
-    val halfLifeHours = 336.0 // e.g., ~14 days for adalimumab standard half-life
 
-    // Build dose events from injection logs
-    val doseEvents = remember(injectionLogs) {
-        injectionLogs.map { log ->
-            // Parse numerical amount e.g. "40mg" -> 40.0
-            val amountNum = log.dosageGiven.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 40.0
-            PkCalculator.DoseEvent(
-                timestamp = log.timestamp,
-                doseAmount = amountNum,
-                bioavailability = 0.85
-            )
-        }
-    }
-
-    // Generate curve over last 30 days to next 30 days
-    val now = System.currentTimeMillis()
-    val startTime = now - (30L * 24 * 60 * 60 * 1000)
-    val endTime = now + (30L * 24 * 60 * 60 * 1000)
-
-    val curvePoints = remember(doseEvents) {
-        if (doseEvents.isEmpty()) {
-            emptyList()
-        } else {
-            PkCalculator.generateCurve(
-                doses = doseEvents,
-                startTimeMs = startTime,
-                endTimeMs = endTime,
-                stepCount = 120,
-                halfLifeHours = halfLifeHours,
-                absorptionHalfLifeHours = 24.0
-            )
-        }
+    // Chart and PDF consume the same policy, so step count, dose fallback and
+    // bioavailability cannot drift between the two views.
+    val curvePoints = remember(injectionLogs) {
+        PkCurvePolicy.curve(injectionLogs)
     }
 
     Scaffold(

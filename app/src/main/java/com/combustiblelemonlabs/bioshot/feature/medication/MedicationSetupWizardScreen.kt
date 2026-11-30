@@ -22,6 +22,11 @@ import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
+import com.combustiblelemonlabs.bioshot.core.schedule.LoadingDosePolicy
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.combustiblelemonlabs.bioshot.core.schedule.InductionNotes
 import com.combustiblelemonlabs.bioshot.core.schedule.InductionPhase
 import com.combustiblelemonlabs.bioshot.feature.medication.components.SyringeCalculatorCard
@@ -30,7 +35,7 @@ import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedicationSetupWizardScreen(
-    onSaveMedication: (String, String, ScheduleType, Int, DeviceType, String?) -> Unit,
+    onSaveMedication: (MedicationDraft) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialMedication: MedicationEntity? = null,
@@ -65,6 +70,19 @@ fun MedicationSetupWizardScreen(
 
     var deviceType by rememberSaveable { mutableStateOf(initialMedication?.deviceType ?: DeviceType.PEN) }
 
+    // v4 columns are edited in the wizard instead of staying permanently at their defaults.
+    var inventoryText by rememberSaveable {
+        mutableStateOf(initialMedication?.inventoryCount?.takeIf { it > 0 }?.toString() ?: "")
+    }
+    var expirationText by rememberSaveable {
+        mutableStateOf(
+            initialMedication?.expirationDate?.let {
+                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE)
+            } ?: ""
+        )
+    }
+
     // Induction is a typed, editable field. Parsing/formatting round-trips through the notes
     // column, so editing an existing therapy restores the exact induction text.
     val initialNotes = InductionNotes.parse(initialMedication?.notes)
@@ -94,16 +112,31 @@ fun MedicationSetupWizardScreen(
     }
 
     val isFormValid = name.isNotBlank() && dosage.isNotBlank() && customIntervalError == null
+    val loadingIntervals = if (inductionEnabled) LoadingDosePolicy.parseIntervalsDays(inductionText) else null
+    val parsedInventory = inventoryText.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val parsedExpiration = try {
+        if (expirationText.isBlank()) null
+        else LocalDate.parse(expirationText.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (_: Exception) {
+        null
+    }
 
     val saveAction = {
         if (isFormValid) {
             onSaveMedication(
-                name.trim(),
-                dosage.trim(),
-                finalScheduleType,
-                finalIntervalDays,
-                deviceType,
-                InductionNotes.format(InductionPhase(inductionEnabled, inductionText), notes)
+                MedicationDraft(
+                    name = name.trim(),
+                    dosage = dosage.trim(),
+                    frequency = finalScheduleType,
+                    customIntervalDays = finalIntervalDays,
+                    deviceType = deviceType,
+                    notes = InductionNotes.format(InductionPhase(inductionEnabled, inductionText), notes),
+                    isInitialLoadingDose = inductionEnabled && loadingIntervals != null,
+                    loadingIntervalsDays = loadingIntervals,
+                    inventoryCount = parsedInventory,
+                    expirationDate = parsedExpiration,
+                )
             )
         }
     }
@@ -408,6 +441,25 @@ fun MedicationSetupWizardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
+
+            OutlinedTextField(
+                value = inventoryText,
+                onValueChange = { inventoryText = it },
+                label = { Text("Doses on hand (Optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            OutlinedTextField(
+                value = expirationText,
+                onValueChange = { expirationText = it },
+                label = { Text("Expiration yyyy-MM-dd (Optional)") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
         }
     }
 }
@@ -448,7 +500,7 @@ fun PresetChipsSection(
 fun MedicationSetupWizardScreenPreview() {
     BioShotTheme {
         MedicationSetupWizardScreen(
-            onSaveMedication = { _, _, _, _, _, _ -> },
+            onSaveMedication = { _ -> },
             onNavigateBack = {}
         )
     }

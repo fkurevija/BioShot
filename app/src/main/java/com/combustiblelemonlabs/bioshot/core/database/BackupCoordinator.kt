@@ -25,7 +25,7 @@ import java.io.File
 object BackupCoordinator {
 
     const val DB_NAME = "bioshot_database"
-    const val SCHEMA_VERSION = 4
+    const val SCHEMA_VERSION = DatabaseSchema.VERSION
 
     enum class ConflictStrategy { OVERWRITE, MERGE, SKIP }
 
@@ -89,70 +89,133 @@ object BackupCoordinator {
      * Validates and restores a backup. Every row is decoded before any write, and all database
      * writes happen in one Room transaction.
      */
-    suspend fun importJson(context: Context, json: String, strategy: ConflictStrategy): Result<Unit> =
-        runCatching {
-            val root = this@BackupCoordinator.json.parseToJsonElement(json).jsonObject
-            val version = root["schemaVersion"]?.jsonPrimitive?.int
-                ?: throw IllegalArgumentException("Backup has no schemaVersion")
-            require(version == SCHEMA_VERSION) {
-                "Unsupported backup schemaVersion $version; expected $SCHEMA_VERSION"
-            }
-            val tables = root["tables"]?.jsonObject
-                ?: throw IllegalArgumentException("Backup has no tables object")
+    class RestoreRollbackException(message: String, cause: Throwable) : Exception(message, cause)
 
-            // Decode everything up front: a malformed row must leave the database untouched.
-            val medications = decodeRows<MedicationEntity>(tables, "medications")
-            val logs = decodeRows<InjectionLogEntity>(tables, "injection_logs")
-            val symptoms = decodeRows<SymptomEntryEntity>(tables, "symptom_entries")
-            val weights = decodeRows<WeightLogEntity>(tables, "weight_logs")
-            val settings = root["settings"]?.jsonObject
+    /**
+     * Restores the Room tables and the settings store as one coordinated operation. Both stores are
+     * snapshotted first; if either write fails, both are rolled back and rollback failures are
+     * attached as suppressed exceptions so the caller never sees a half-restored app.
+     */
+    suspend fun importJson(
+        context: Context,
+        json: String,
+        strategy: ConflictStrategy,
+        settingsStore: SettingsSnapshotStore? = null,
+    ): Result<Unit> = runCatching {
+        val root = this@BackupCoordinator.json.parseToJsonElement(json).jsonObject
+        val version = root["schemaVersion"]?.jsonPrimitive?.int
+            ?: throw IllegalArgumentException("Backup has no schemaVersion")
+        require(version == SCHEMA_VERSION) {
+            "Unsupported backup schemaVersion $version; expected $SCHEMA_VERSION"
+        }
+        val tables = root["tables"]?.jsonObject
+            ?: throw IllegalArgumentException("Backup has no tables object")
 
-            val db = BioShotDatabase.getDatabase(context)
+        // Decode everything up front: a malformed row must leave both stores untouched.
+        val medications = decodeRows<MedicationEntity>(tables, "medications")
+        val logs = decodeRows<InjectionLogEntity>(tables, "injection_logs")
+        val symptoms = decodeRows<SymptomEntryEntity>(tables, "symptom_entries")
+        val weights = decodeRows<WeightLogEntity>(tables, "weight_logs")
+        val settings = root["settings"]?.jsonObject ?: buildJsonObject { }
+
+        val db = BioShotDatabase.getDatabase(context)
+        val settingsRepository = settingsStore ?: SettingsRepository(context)
+        val previousTables = captureTables(db)
+        val previousSettings = settingsRepository.exportSettingsJson()
+        try {
             db.withTransaction {
-                when (strategy) {
-                    ConflictStrategy.OVERWRITE -> {
-                        db.medicationDao().deleteAllMedications()
-                        db.injectionLogDao().deleteAllInjectionLogs()
-                        db.symptomDao().deleteAllSymptomEntries()
-                        db.weightDao().deleteAllWeightLogs()
-                        medications.forEach { db.medicationDao().insertMedication(it) }
-                        logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
-                        symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
-                        weights.forEach { db.weightDao().insertWeightLog(it) }
+                applyTables(db, strategy, medications, logs, symptoms, weights)
+            }
+            settingsRepository.importSettingsJson(settings)
+        } catch (failure: Throwable) {
+            val rollbackErrors = mutableListOf<Throwable>()
+            runCatching { db.withTransaction { previousTables.restoreInto(db) } }
+                .onFailure { rollbackErrors += it }
+            runCatching { settingsRepository.importSettingsJson(previousSettings) }
+                .onFailure { rollbackErrors += it }
+            val error = RestoreRollbackException(
+                "Restore failed; the database and settings were both rolled back", failure,
+            )
+            rollbackErrors.forEach(error::addSuppressed)
+            throw error
+        }
+        Unit
+    }
+
+    private data class TableSnapshot(
+        val medications: List<MedicationEntity>,
+        val logs: List<InjectionLogEntity>,
+        val symptoms: List<SymptomEntryEntity>,
+        val weights: List<WeightLogEntity>,
+    )
+
+    private suspend fun captureTables(db: BioShotDatabase) = TableSnapshot(
+        medications = db.medicationDao().getAllMedicationsList(),
+        logs = db.injectionLogDao().getAllInjectionLogsList(),
+        symptoms = db.symptomDao().getAllSymptomEntriesList(),
+        weights = db.weightDao().getAllWeightLogsList(),
+    )
+
+    private suspend fun TableSnapshot.restoreInto(db: BioShotDatabase) {
+        db.medicationDao().deleteAllMedications()
+        db.injectionLogDao().deleteAllInjectionLogs()
+        db.symptomDao().deleteAllSymptomEntries()
+        db.weightDao().deleteAllWeightLogs()
+        medications.forEach { db.medicationDao().insertMedication(it) }
+        logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
+        symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
+        weights.forEach { db.weightDao().insertWeightLog(it) }
+    }
+
+    private suspend fun applyTables(
+        db: BioShotDatabase,
+        strategy: ConflictStrategy,
+        medications: List<MedicationEntity>,
+        logs: List<InjectionLogEntity>,
+        symptoms: List<SymptomEntryEntity>,
+        weights: List<WeightLogEntity>,
+    ) {
+        when (strategy) {
+            ConflictStrategy.OVERWRITE -> {
+                db.medicationDao().deleteAllMedications()
+                db.injectionLogDao().deleteAllInjectionLogs()
+                db.symptomDao().deleteAllSymptomEntries()
+                db.weightDao().deleteAllWeightLogs()
+                medications.forEach { db.medicationDao().insertMedication(it) }
+                logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
+                symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
+                weights.forEach { db.weightDao().insertWeightLog(it) }
+            }
+            ConflictStrategy.MERGE -> {
+                medications.forEach { db.medicationDao().insertMedication(it.copy(id = 0L)) }
+                logs.forEach { db.injectionLogDao().insertInjectionLog(it.copy(id = 0L)) }
+                symptoms.forEach { db.symptomDao().insertSymptomEntry(it.copy(id = 0L)) }
+                weights.forEach { db.weightDao().insertWeightLog(it.copy(id = 0L)) }
+            }
+            ConflictStrategy.SKIP -> {
+                medications.forEach {
+                    if (db.medicationDao().getMedicationById(it.id) == null) {
+                        db.medicationDao().insertMedication(it)
                     }
-                    ConflictStrategy.MERGE -> {
-                        medications.forEach { db.medicationDao().insertMedication(it.copy(id = 0L)) }
-                        logs.forEach { db.injectionLogDao().insertInjectionLog(it.copy(id = 0L)) }
-                        symptoms.forEach { db.symptomDao().insertSymptomEntry(it.copy(id = 0L)) }
-                        weights.forEach { db.weightDao().insertWeightLog(it.copy(id = 0L)) }
+                }
+                logs.forEach {
+                    if (db.injectionLogDao().getInjectionLogById(it.id) == null) {
+                        db.injectionLogDao().insertInjectionLog(it)
                     }
-                    ConflictStrategy.SKIP -> {
-                        medications.forEach {
-                            if (db.medicationDao().getMedicationById(it.id) == null) {
-                                db.medicationDao().insertMedication(it)
-                            }
-                        }
-                        logs.forEach {
-                            if (db.injectionLogDao().getInjectionLogById(it.id) == null) {
-                                db.injectionLogDao().insertInjectionLog(it)
-                            }
-                        }
-                        symptoms.forEach {
-                            if (db.symptomDao().getSymptomEntryById(it.id) == null) {
-                                db.symptomDao().insertSymptomEntry(it)
-                            }
-                        }
-                        weights.forEach {
-                            if (db.weightDao().getWeightLogById(it.id) == null) {
-                                db.weightDao().insertWeightLog(it)
-                            }
-                        }
+                }
+                symptoms.forEach {
+                    if (db.symptomDao().getSymptomEntryById(it.id) == null) {
+                        db.symptomDao().insertSymptomEntry(it)
+                    }
+                }
+                weights.forEach {
+                    if (db.weightDao().getWeightLogById(it.id) == null) {
+                        db.weightDao().insertWeightLog(it)
                     }
                 }
             }
-            if (settings != null) SettingsRepository(context).importSettingsJson(settings)
-            Unit
         }
+    }
 
     private inline fun <reified T> decodeRows(tables: JsonObject, name: String): List<T> {
         val rows = tables[name]?.jsonArray ?: buildJsonArray { }

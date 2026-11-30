@@ -23,6 +23,7 @@ import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,12 +31,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BioShotViewModel(application: Application) : AndroidViewModel(application) {
+class BioShotViewModel(
+    application: Application,
+    private val injectedScheduler: ReminderScheduler? = null,
+) : AndroidViewModel(application) {
 
     private data class Repositories(
         val medication: MedicationRepository,
@@ -57,11 +62,39 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
     val settingsRepository = SettingsRepository(appContext)
 
     private val rescheduleReminders = RescheduleRemindersUseCase(
-        WorkManagerReminderScheduler(appContext)
+        injectedScheduler ?: WorkManagerReminderScheduler(appContext)
     )
+
+    private val _reminderStateVersion = MutableStateFlow(0L)
 
     init {
         initDatabaseAndRepositories()
+        viewModelScope.launch {
+            _reminderStateVersion.collect { version ->
+                // Version zero is the initial emission; only real mutations reschedule.
+                if (version == 0L) return@collect
+                rescheduleAllReminders()
+            }
+        }
+    }
+
+    /** The single funnel every data mutation calls after it commits. */
+    fun invalidateReminders() {
+        _reminderStateVersion.value++
+    }
+
+    private suspend fun rescheduleAllReminders() {
+        val repos = repositories.value ?: return
+        val meds = repos.medication.getAllMedications().first()
+        val logs = repos.injectionLog.getAllInjectionLogs().first()
+        rescheduleReminders(
+            medications = meds,
+            injectionLogs = logs,
+            remindersEnabled = settingsRepository.remindersEnabled.first(),
+            reminders = settingsRepository.customReminders.first(),
+            preferredHour = settingsRepository.reminderHour.first(),
+            preferredMinute = settingsRepository.reminderMinute.first(),
+        )
     }
 
     private fun initDatabaseAndRepositories() {
@@ -88,6 +121,7 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
         _migrationError.value = null
         BioShotDatabase.recreateDatabase(appContext)
         initDatabaseAndRepositories()
+        invalidateReminders()
     }
 
     /** Verifies database integrity. */
@@ -122,15 +156,24 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setRemindersEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepository.setRemindersEnabled(enabled) }
+        viewModelScope.launch {
+            settingsRepository.setRemindersEnabled(enabled)
+            invalidateReminders()
+        }
     }
 
     fun setCustomReminders(reminders: List<CustomReminder>) {
-        viewModelScope.launch { settingsRepository.setCustomReminders(reminders) }
+        viewModelScope.launch {
+            settingsRepository.setCustomReminders(reminders)
+            invalidateReminders()
+        }
     }
 
     fun setReminderTime(hour: Int, minute: Int) {
-        viewModelScope.launch { settingsRepository.setReminderTime(hour, minute) }
+        viewModelScope.launch {
+            settingsRepository.setReminderTime(hour, minute)
+            invalidateReminders()
+        }
     }
 
     val medications: StateFlow<List<MedicationEntity>> = repositories
@@ -149,7 +192,17 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
         .flatMapLatest { it?.weight?.getAllWeightLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun insertMedication(name: String, dosage: String, frequency: ScheduleType, customIntervalDays: Int, deviceType: DeviceType, notes: String?) {
+    fun insertMedication(
+        name: String,
+        dosage: String,
+        frequency: ScheduleType,
+        customIntervalDays: Int,
+        deviceType: DeviceType,
+        notes: String?,
+        isInitialLoadingDose: Boolean = false,
+        inventoryCount: Int = 0,
+        expirationDate: Long? = null,
+    ) {
         viewModelScope.launch {
             repositories.value?.medication?.insertMedication(
                 MedicationEntity(
@@ -158,21 +211,28 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
                     frequency = frequency,
                     customIntervalDays = customIntervalDays,
                     deviceType = deviceType,
-                    notes = notes
+                    notes = notes,
+                    isInitialLoadingDose = isInitialLoadingDose,
+                    loadingDoseAmount = dosage.takeIf { isInitialLoadingDose },
+                    inventoryCount = inventoryCount,
+                    expirationDate = expirationDate,
                 )
             )
+            invalidateReminders()
         }
     }
 
     fun updateMedication(medication: MedicationEntity) {
         viewModelScope.launch {
             repositories.value?.medication?.updateMedication(medication)
+            invalidateReminders()
         }
     }
 
     fun deleteMedication(medication: MedicationEntity) {
         viewModelScope.launch {
             repositories.value?.medication?.deleteMedication(medication)
+            invalidateReminders()
         }
     }
 
@@ -189,28 +249,21 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
                 sideEffects = sideEffects
             )
             repositories.value?.injectionLog?.insertInjectionLog(entry)
-            // A new injection changes the next dose, so refresh every medication's
-            // reminders instead of leaving work scheduled for the previous dose.
-            rescheduleReminders(
-                medications = medications.value,
-                injectionLogs = injectionLogs.value + entry,
-                remindersEnabled = remindersEnabled.value,
-                reminders = customReminders.value,
-                preferredHour = reminderHour.value,
-                preferredMinute = reminderMinute.value,
-            )
+            invalidateReminders()
         }
     }
 
     fun deleteInjectionLog(log: InjectionLogEntity) {
         viewModelScope.launch {
             repositories.value?.injectionLog?.deleteInjectionLog(log)
+            invalidateReminders()
         }
     }
 
     fun updateInjectionLog(log: InjectionLogEntity) {
         viewModelScope.launch {
             repositories.value?.injectionLog?.updateInjectionLog(log)
+            invalidateReminders()
         }
     }
 
@@ -224,12 +277,14 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
                     tags = tags
                 )
             )
+            invalidateReminders()
         }
     }
 
     fun deleteSymptomEntry(entry: SymptomEntryEntity) {
         viewModelScope.launch {
             repositories.value?.symptom?.deleteSymptomEntry(entry)
+            invalidateReminders()
         }
     }
 
@@ -245,12 +300,14 @@ class BioShotViewModel(application: Application) : AndroidViewModel(application)
                     notes = notes
                 )
             )
+            invalidateReminders()
         }
     }
 
     fun deleteWeightLog(log: WeightLogEntity) {
         viewModelScope.launch {
             repositories.value?.weight?.deleteWeightLog(log)
+            invalidateReminders()
         }
     }
 }

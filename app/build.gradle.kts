@@ -66,7 +66,7 @@ android {
     }
     lint {
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AutoboxingStateCreation")
-        abortOnError = false
+        abortOnError = true
         checkReleaseBuilds = false
     }
 }

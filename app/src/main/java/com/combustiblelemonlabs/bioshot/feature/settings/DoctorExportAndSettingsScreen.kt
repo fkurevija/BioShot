@@ -59,6 +59,7 @@ fun DoctorExportAndSettingsScreen(
     onReminderTimeChanged: (Int, Int) -> Unit = { _, _ -> },
     onCheckDatabaseErrors: () -> Unit = {},
     onResetDatabase: () -> Unit = {},
+    onDataImported: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -118,6 +119,9 @@ fun DoctorExportAndSettingsScreen(
                     }
                     val result = importBackupUseCase(jsonString, strategy)
                     if (result.isSuccess) {
+                        // An import replaces the whole store; route it through the ViewModel's
+                        // single reminder-invalidation funnel like every other mutation.
+                        onDataImported()
                         android.widget.Toast.makeText(context, "Data imported successfully!", android.widget.Toast.LENGTH_LONG).show()
                     } else {
                         android.widget.Toast.makeText(

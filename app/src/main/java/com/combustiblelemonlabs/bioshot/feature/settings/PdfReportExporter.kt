@@ -10,7 +10,7 @@ import androidx.core.content.FileProvider
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
-import com.combustiblelemonlabs.bioshot.core.pk.PkCalculator
+import com.combustiblelemonlabs.bioshot.core.pk.PkCurvePolicy
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -93,22 +93,7 @@ object PdfReportExporter {
         canvas.drawText("2. Estimated Serum Pharmacokinetic (PK) Curve", 40f, y, headerPaint)
         y += 18f
 
-        val doseEvents = injectionLogs.map { log ->
-            val amountNum = log.dosageGiven.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 40.0
-            PkCalculator.DoseEvent(timestamp = log.timestamp, doseAmount = amountNum, bioavailability = 0.85)
-        }
-
-        val now = System.currentTimeMillis()
-        val startTime = now - (30L * 24 * 60 * 60 * 1000)
-        val endTime = now + (30L * 24 * 60 * 60 * 1000)
-        val curvePoints = PkCalculator.generateCurve(
-            doses = doseEvents,
-            startTimeMs = startTime,
-            endTimeMs = endTime,
-            stepCount = 100,
-            halfLifeHours = 336.0,
-            absorptionHalfLifeHours = 24.0
-        )
+        val curvePoints = PkCurvePolicy.curve(injectionLogs)
 
         if (curvePoints.isNotEmpty()) {
             val chartLeft = 50f
