@@ -38,6 +38,12 @@
 
 ## 🚀 Key Features
 
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="BioShot dashboard - next-dose countdown" width="260" />
+  <img src="docs/screenshots/setup-wizard.png" alt="BioShot medication setup wizard" width="260" />
+</p>
+*Dashboard (medication and next-dose countdown) and medication setup wizard.*
+
 - **Pharmacokinetic (PK) Simulation**: 1-compartment open pharmacokinetic model (`PkCalculator`) estimating active drug concentration curves (`mg` remaining) over time based on drug half-life and absorption rates.
 - **Interactive Body Site Map**: Visual anatomical body site rotation tracker (`InjectionLogBodyMap`) ensuring proper site rotation to prevent lipohypertrophy and ensure optimal absorption.
 - **Dual-Therapy Preset Engine**: Built-in presets for major Biologics (Humira, Stelara, Dupixent, Enbrel) and GLP-1 Peptides (Wegovy, Mounjaro, Ozempic) with support for **Loading Doses** and cold-chain **Inventory/Lot Tracking**.
@@ -60,6 +66,11 @@ BioShot follows **Clean Architecture** principles and **MVVM** design patterns:
 ---
 
 ## 📈 Pharmacokinetic (PK) Modeling
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="BioShot dashboard - PK countdown" width="260" />
+</p>
+*Dashboard showing the next-dose countdown derived from the PK model.*
 
 BioShot models serum concentration over time using first-order absorption and elimination equations:
 
