@@ -33,6 +33,13 @@
 </p>
 *Dashboard (medication and next-dose countdown) and medication setup wizard.*
 
+<p align="center">
+  <img src="docs/screenshots/medications.png" alt="My Medications" width="200" />
+  <img src="docs/screenshots/body-map.png" alt="Injection and site rotation" width="200" />
+  <img src="docs/screenshots/symptoms.png" alt="Symptom diary" width="200" />
+</p>
+*Medication library, injection site rotation map, and symptom diary.*
+
 - **Pharmacokinetic (PK) Simulation**: 1-compartment open pharmacokinetic model (`PkCalculator`) estimating active drug concentration curves (`mg` remaining) over time based on drug half-life and absorption rates.
 - **Interactive Body Site Map**: Visual anatomical body site rotation tracker (`InjectionLogBodyMap`) ensuring proper site rotation to prevent lipohypertrophy and ensure optimal absorption.
 - **Dual-Therapy Preset Engine**: Built-in presets for major Biologics (Humira, Stelara, Dupixent, Enbrel) and GLP-1 Peptides (Wegovy, Mounjaro, Ozempic) with support for **Loading Doses** and cold-chain **Inventory/Lot Tracking**.
