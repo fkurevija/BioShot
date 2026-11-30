@@ -47,7 +47,7 @@ class BioShotViewModelRobolectricTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         BioShotDatabase.recreateDatabase(context)
-        runTest { SettingsRepositoryRobolectricTest.clearDataStore(context) }
+        runBlocking { SettingsRepositoryRobolectricTest.clearDataStore(context) }
         Dispatchers.setMain(UnconfinedTestDispatcher())
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
