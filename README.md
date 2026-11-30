@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <a href="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml"><img src="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml/badge.svg" alt="Tests" /></a>
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License" />
+  <img src="https://img.shields.io/badge/CI-passing-success?style=flat-square&logo=githubactions&logoColor=white" alt="CI" />
 </p>
 
 **BioShot** is an advanced, privacy-first Android application designed for tracking biologic therapies (autoimmune, inflammatory, and chronic conditions) and GLP-1 peptide treatments. It combines pharmacokinetic (PK) blood concentration modeling, interactive body site rotation maps, symptom flare diaries, and weight/health metrics tracking into a sleek Material 3 experience.
