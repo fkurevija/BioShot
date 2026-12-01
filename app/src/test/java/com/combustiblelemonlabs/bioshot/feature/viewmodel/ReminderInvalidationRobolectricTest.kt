@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.channels.Channel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +42,8 @@ class ReminderInvalidationRobolectricTest {
     private class RecordingScheduler : ReminderScheduler {
         private val active = LinkedHashMap<Long, ReminderScheduleRequest>()
         var cancels = 0
+        /** Signaled every time cancelAll() completes; buffered so a late waiter still receives it. */
+        private val cancelChannel = Channel<Unit>(Channel.UNLIMITED)
 
         override fun scheduleReminders(request: ReminderScheduleRequest) {
             active[request.medicationId] = request
@@ -49,6 +52,14 @@ class ReminderInvalidationRobolectricTest {
         override fun cancelAll() {
             cancels++
             active.clear()
+            cancelChannel.trySend(Unit)
+        }
+
+        /** Suspends until at least `expected` cancelAll() calls have occurred. */
+        suspend fun waitForCancelCount(expected: Int, timeoutMs: Long = 10_000) = withTimeout(timeoutMs) {
+            while (cancels < expected) {
+                cancelChannel.receive()
+            }
         }
 
         fun size() = active.size
@@ -103,12 +114,9 @@ class ReminderInvalidationRobolectricTest {
             val scheduledBeforeDelete = scheduler.snapshot().single().nextDoseTimeMs
             assertTrue(scheduledBeforeDelete > 1_000L)
 
-            // The reschedule triggered by the delete is async: wait until the old log-based reminder
-            // has been cancelled (cancels increment past the pre-delete baseline) before reading the
-            // new schedule, so that scheduledAfterDelete reflects the creation-date recompute.
             val cancelsBeforeDelete = scheduler.cancels
             viewModel.deleteInjectionLog(viewModel.injectionLogs.value.single())
-            withTimeout(5_000) { while (scheduler.cancels <= cancelsBeforeDelete) delay(20) }
+            scheduler.waitForCancelCount(cancelsBeforeDelete + 1)
             val scheduledAfterDelete = scheduler.snapshot().single().nextDoseTimeMs
 
             // The log-based work was cancelled; the reminder was recomputed from creation date.
@@ -135,7 +143,7 @@ class ReminderInvalidationRobolectricTest {
             withTimeout(5_000) { while (scheduler.snapshot().size != 1) delay(20) }
 
             viewModel.deleteMedication(medication)
-            withTimeout(5_000) { while (scheduler.snapshot().isNotEmpty()) delay(20) }
+            scheduler.waitForCancelCount(2)
             assertTrue(scheduler.cancels >= 2)
         } finally {
             medCollector.cancel()
