@@ -93,15 +93,70 @@ com.combustiblelemonlabs.bioshot/
 
 ## ⚙️ Getting Started & Building
 
+### Prerequisites
+
+- **Android Studio** Koala (2024.1.1) or Ladybug (2024.2.1) or newer
+- **JDK 17** or later (bundled with Android Studio)
+- **Android SDK** with API 26+ (minimum) and API 35 (target)
+- An **emulator** or **physical Android device** with USB debugging enabled
+
+### Steps
+
 1. Clone the repository:
+
    ```bash
    git clone https://github.com/fkurevija/BioShot.git
+   cd BioShot
    ```
+
 2. Open the project in **Android Studio** (Koala / Ladybug or newer).
-3. Build and run on your emulator or physical device:
+
+3. Sync project with Gradle files (click "Sync Now" in the notification bar, or run `./gradlew androidDependencies`).
+
+4. Build and run on your emulator or physical device:
+
    ```bash
    ./gradlew assembleDebug
+   ./gradlew installDebug
    ```
+
+5. For signed release builds, configure signing in `app/build.gradle.kts` and run:
+
+   ```bash
+   ./gradlew assembleRelease
+   ```
+
+---
+
+
+## 🩺 Troubleshooting
+
+### Build fails with "SDK location not found"
+
+Create a `local.properties` file in the project root pointing to your Android SDK:
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+```
+
+On Windows: `sdk.dir=C:\\Users\\<you>\\AppData\\Local\\Android\\Sdk`
+
+### Gradle sync fails
+
+- Ensure you have a stable internet connection for the initial Gradle download.
+- Run `./gradlew --stop` then re-import the project in Android Studio.
+- If using a proxy, configure it in `gradle.properties`.
+
+### App crashes on launch
+
+- Check Logcat in Android Studio for the stack trace.
+- Ensure your device/emulator runs API 26 or higher.
+- Verify you installed the debug build (`installDebug`), not a release build.
+
+### Tests fail
+
+- Run `./gradlew testDebugUnitTest --info` for verbose output.
+- Ensure JVM memory is sufficient: add `-Xmx2048m` to `gradle.properties` if needed.
 
 ---
 
