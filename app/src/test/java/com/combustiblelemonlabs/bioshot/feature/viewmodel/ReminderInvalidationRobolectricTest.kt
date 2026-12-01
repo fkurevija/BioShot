@@ -37,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ReminderInvalidationRobolectricTest {
-    private val testScope = CoroutineScope(Dispatchers.Unconfined)
+    private val testScope = CoroutineScope(Dispatchers.Main)
 
     private class RecordingScheduler : ReminderScheduler {
         private val active = LinkedHashMap<Long, ReminderScheduleRequest>()
@@ -91,9 +91,9 @@ class ReminderInvalidationRobolectricTest {
     fun `deleting the newest log cancels its work instead of leaving the old dose scheduled`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = launch { viewModel.medications.collect { } }
-        val logCollector = launch { viewModel.injectionLogs.collect { } }
-        val settingsCollector = launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = viewModel.viewModelScope.launch { viewModel.medications.collect { } }
+        val logCollector = viewModel.viewModelScope.launch { viewModel.injectionLogs.collect { } }
+        val settingsCollector = viewModel.viewModelScope.launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
@@ -132,8 +132,8 @@ class ReminderInvalidationRobolectricTest {
     fun `editing a medication reschedules from the fresh repository state`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = launch { viewModel.medications.collect { } }
-        val settingsCollector = launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = viewModel.viewModelScope.launch { viewModel.medications.collect { } }
+        val settingsCollector = viewModel.viewModelScope.launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
