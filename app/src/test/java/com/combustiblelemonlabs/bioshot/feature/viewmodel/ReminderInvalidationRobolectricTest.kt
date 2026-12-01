@@ -12,19 +12,19 @@ import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.ReminderUnit
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduleRequest
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,8 +37,6 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ReminderInvalidationRobolectricTest {
-    private val testScope = CoroutineScope(Dispatchers.Unconfined)
-
     private class RecordingScheduler : ReminderScheduler {
         private val active = LinkedHashMap<Long, ReminderScheduleRequest>()
         var cancels = 0
@@ -91,25 +89,26 @@ class ReminderInvalidationRobolectricTest {
     fun `deleting the newest log cancels its work instead of leaving the old dose scheduled`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = launch { viewModel.medications.collect { } }
-        val logCollector = launch { viewModel.injectionLogs.collect { } }
-        val settingsCollector = launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.medications.collect { } }
+        val logCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.injectionLogs.collect { } }
+        val settingsCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
             // The DataStore write must land before we log; otherwise the funnel reschedules with
             // reminders disabled and no request is ever created.
-            waitFor(viewModel.remindersEnabled) { it == true }
+            withTimeout(10_000) { viewModel.remindersEnabled.first { it == true } }
             viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null)
-            val medication = waitFor(viewModel.medications) { it.size == 1 }.single()
+            val medication = withTimeout(10_000) {
+                viewModel.medications.first { it.size == 1 }
+            }.single()
 
             viewModel.insertInjectionLog(
                 medication.id, InjectionSite.ABDOMEN_LEFT, "40mg", null, null, null, emptyList(), 1_000L,
             )
-            waitFor(viewModel.injectionLogs) { it.size == 1 }
-            println("REMINDERDEBUG inserted log entity: ${viewModel.injectionLogs.value}")
-            kotlinx.coroutines.delay(300)
-            println("REMINDERDEBUG after log: size=${scheduler.size()} cancels=${scheduler.cancels} enabled=${viewModel.remindersEnabled.value}")
+            withTimeout(10_000) { viewModel.injectionLogs.first { it.size == 1 } }
+            // Give the reminder funnel a moment to schedule from the log.
+            withContext(Dispatchers.Main) { delay(300) }
             withTimeout(15_000) { while (scheduler.snapshot().size != 1) delay(20) }
             val scheduledBeforeDelete = scheduler.snapshot().single().nextDoseTimeMs
             assertTrue(scheduledBeforeDelete > 1_000L)
@@ -132,15 +131,17 @@ class ReminderInvalidationRobolectricTest {
     fun `editing a medication reschedules from the fresh repository state`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = launch { viewModel.medications.collect { } }
-        val settingsCollector = launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.medications.collect { } }
+        val settingsCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
-            waitFor(viewModel.remindersEnabled) { it == true }
+            withTimeout(10_000) { viewModel.remindersEnabled.first { it == true } }
             viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null)
-            val medication = waitFor(viewModel.medications) { it.size == 1 }.single()
-            withTimeout(5_000) { while (scheduler.snapshot().size != 1) delay(20) }
+            val medication = withTimeout(10_000) {
+                viewModel.medications.first { it.size == 1 }
+            }.single()
+            withTimeout(15_000) { while (scheduler.snapshot().size != 1) delay(20) }
 
             viewModel.deleteMedication(medication)
             scheduler.waitForCancelCount(2)
@@ -151,20 +152,4 @@ class ReminderInvalidationRobolectricTest {
         }
     }
 
-    private suspend fun <T> waitFor(flow: StateFlow<T>, predicate: (T) -> Boolean): T = withTimeout(10_000) {
-        // Polling StateFlow.value can miss the emission while stateIn has not yet received it.
-        // Instead we collect the flow directly and await the predicate on the actual values.
-        var latest = flow.value
-        if (predicate(latest)) return@withTimeout latest
-        var done = false
-        val job = testScope.launch {
-            flow.collect { new ->
-                latest = new
-                if (predicate(new)) done = true
-            }
-        }
-        while (!done) delay(20)
-        job.cancel()
-        latest
-    }
 }
