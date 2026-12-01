@@ -1,13 +1,13 @@
 # BioShot 💉📊
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
-  <img src="https://img.shields.io/badge/MinSdk-26%2B-blue?style=flat-square" alt="MinSdk" />
-  <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
+  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" />
+  <img src="https://img.shields.io/badge/MinSdk-26%2B-blue?style=for-the-badge" alt="MinSdk" />
+  <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <a href="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml"><img src="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml/badge.svg" alt="Tests" /></a>
-  <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License" />
-  <img src="https://img.shields.io/badge/CI-passing-success?style=flat-square&logo=githubactions&logoColor=white" alt="CI" />
+  <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/CI-passing-success?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI" />
 </p>
 
 **BioShot** is an advanced, privacy-first Android application designed for tracking biologic therapies (autoimmune, inflammatory, and chronic conditions) and GLP-1 peptide treatments. It combines pharmacokinetic (PK) blood concentration modeling, interactive body site rotation maps, symptom flare diaries, and weight/health metrics tracking into a sleek Material 3 experience.
