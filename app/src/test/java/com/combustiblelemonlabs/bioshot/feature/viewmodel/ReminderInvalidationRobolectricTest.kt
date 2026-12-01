@@ -91,9 +91,9 @@ class ReminderInvalidationRobolectricTest {
     fun `deleting the newest log cancels its work instead of leaving the old dose scheduled`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = viewModel.viewModelScope.launch { viewModel.medications.collect { } }
-        val logCollector = viewModel.viewModelScope.launch { viewModel.injectionLogs.collect { } }
-        val settingsCollector = viewModel.viewModelScope.launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.medications.collect { } }
+        val logCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.injectionLogs.collect { } }
+        val settingsCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
@@ -132,8 +132,8 @@ class ReminderInvalidationRobolectricTest {
     fun `editing a medication reschedules from the fresh repository state`() = runBlocking {
         val scheduler = RecordingScheduler()
         val viewModel = BioShotViewModel(context.applicationContext as Application, scheduler)
-        val medCollector = viewModel.viewModelScope.launch { viewModel.medications.collect { } }
-        val settingsCollector = viewModel.viewModelScope.launch { viewModel.remindersEnabled.collect { } }
+        val medCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.medications.collect { } }
+        val settingsCollector = CoroutineScope(Dispatchers.Main).launch { viewModel.remindersEnabled.collect { } }
         try {
             viewModel.setRemindersEnabled(true)
             viewModel.setCustomReminders(listOf(CustomReminder("daily", 1, ReminderUnit.DAYS)))
