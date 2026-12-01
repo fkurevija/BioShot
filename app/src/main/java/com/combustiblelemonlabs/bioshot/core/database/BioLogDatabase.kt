@@ -33,23 +33,27 @@ abstract class BioShotDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: BioShotDatabase? = null
 
-        fun getDatabase(context: Context): BioShotDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
+        fun getDatabase(context: Context, dbName: String = BackupCoordinator.DB_NAME): BioShotDatabase {
+            if (dbName == BackupCoordinator.DB_NAME) {
+                return INSTANCE ?: synchronized(this) {
+                    INSTANCE ?: buildDatabase(context.applicationContext, dbName).also { INSTANCE = it }
+                }
             }
+            // Per-test isolated database: not cached as the production singleton.
+            return buildDatabase(context.applicationContext, dbName)
         }
 
-        private fun buildDatabase(context: Context): BioShotDatabase {
+        private fun buildDatabase(context: Context, dbName: String): BioShotDatabase {
             try {
                 // A verified backup is a precondition for migration, not a best-effort side effect.
-                val currentVersion = getExistingDatabaseVersion(context)
+                val currentVersion = getExistingDatabaseVersion(context, dbName)
                 if (currentVersion > 0 && currentVersion < DatabaseSchema.VERSION) {
                     BackupCoordinator.backupBeforeMigration(context, currentVersion).getOrThrow()
                 }
                 return Room.databaseBuilder(
                     context,
                     BioShotDatabase::class.java,
-                    BackupCoordinator.DB_NAME
+                    dbName
                 )
                     .addMigrations(migration1To2, migration2To3, migration3To4)
                     .build()
@@ -64,10 +68,10 @@ abstract class BioShotDatabase : RoomDatabase() {
             }
         }
 
-        private fun getExistingDatabaseVersion(context: Context): Int {
+        private fun getExistingDatabaseVersion(context: Context, dbName: String): Int {
             // Room writes to context.getDatabasePath, not filesDir. Probing the wrong path silently
             // reported version 0 and skipped the safety backup.
-            val dbFile = context.getDatabasePath(BackupCoordinator.DB_NAME)
+            val dbFile = context.getDatabasePath(dbName)
             if (!dbFile.exists()) return 0
             val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
             return try {
@@ -83,18 +87,26 @@ abstract class BioShotDatabase : RoomDatabase() {
         fun recreateDatabase(context: Context) {
             INSTANCE?.close()
             INSTANCE = null
-            // Deterministic teardown: wait for Room's IO threads to actually release
-            // database file handles before deleting. Polling on file state is
-            // deterministic; a fixed Thread.sleep() is a timing heuristic that can
-            // still race with Robolectric's shadowed executors (SQLiteCantOpenDatabaseException
-            // code 14 when the next test's Room.databaseBuilder.build() opens the DB).
-            val dbFile = context.getDatabasePath(BackupCoordinator.DB_NAME)
+            deleteDatabaseFiles(context, BackupCoordinator.DB_NAME)
+        }
+
+        /**
+         * Drops a per-test isolated database file. Tests call this instead of [recreateDatabase]
+         * so each test gets its own DB file and never races another test's Room IO threads on
+         * SQLiteCantOpenDatabaseException (code 14).
+         */
+        fun recreateTestDatabase(context: Context, dbName: String) {
+            deleteDatabaseFiles(context, dbName)
+        }
+
+        private fun deleteDatabaseFiles(context: Context, dbName: String) {
+            val dbFile = context.getDatabasePath(dbName)
             val parent = dbFile.parentFile ?: return
             parent.mkdirs()
             val files = listOf(
                 dbFile,
-                context.getDatabasePath("${BackupCoordinator.DB_NAME}-wal"),
-                context.getDatabasePath("${BackupCoordinator.DB_NAME}-shm")
+                context.getDatabasePath("${dbName}-wal"),
+                context.getDatabasePath("${dbName}-shm")
             )
             files.forEach { it.delete() }
             val deadline = System.currentTimeMillis() + 5000
