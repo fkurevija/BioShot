@@ -3,6 +3,7 @@ package com.combustiblelemonlabs.bioshot.feature.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.combustiblelemonlabs.bioshot.core.database.BackupCoordinator
 import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.database.DatabaseMigrationException
 import com.combustiblelemonlabs.bioshot.core.database.DefaultInjectionLogRepository
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
 class BioShotViewModel(
     application: Application,
     private val injectedScheduler: ReminderScheduler? = null,
+    /** Database file name. Production uses the default; tests pass a unique name per test. */
+    private val dbName: String = BackupCoordinator.DB_NAME,
 ) : AndroidViewModel(application) {
 
     private data class Repositories(
@@ -99,7 +102,7 @@ class BioShotViewModel(
 
     private fun initDatabaseAndRepositories() {
         val db = try {
-            BioShotDatabase.getDatabase(appContext)
+            BioShotDatabase.getDatabase(appContext, dbName)
         } catch (e: DatabaseMigrationException) {
             // Surface the error and keep the DB file. Auto-recreation destroyed user data.
             _migrationError.value = e.message
@@ -117,9 +120,15 @@ class BioShotViewModel(
     /** Drops all data and recreates the database from scratch. Only call after user confirmation. */
     fun resetDatabase() {
         repositories.value = null
+        val previous = database
         database = null
         _migrationError.value = null
-        BioShotDatabase.recreateDatabase(appContext)
+        if (dbName == BackupCoordinator.DB_NAME) {
+            BioShotDatabase.recreateDatabase(appContext)
+        } else {
+            previous?.close()
+            BioShotDatabase.recreateTestDatabase(appContext, dbName)
+        }
         initDatabaseAndRepositories()
         invalidateReminders()
     }
