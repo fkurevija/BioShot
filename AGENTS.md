@@ -133,5 +133,6 @@ app/src/main/java/com/combustiblelemonlabs/bioshot/
 ## 8. Forbidden
 
 - Editing generated files or build directories manually.
+- Committing secret/key values, `.env` files, real configuration files, or credentials. Use sample/template files (`.env.sample`, `config.sample.yaml`, etc.) instead.
 - Blindly guessing root causes without checking logs or tests.
 - Pushing to a remote repository without explicit approval.
