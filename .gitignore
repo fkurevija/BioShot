@@ -19,3 +19,8 @@ local.properties
 *.artifact.md
 /.agent/.aiexclude
 *.tmp*
+
+# Local environment files — never commit real credentials
+.env
+.env.*
+!.env.example
