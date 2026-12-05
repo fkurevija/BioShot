@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Compose" />
   <a href="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml"><img src="https://github.com/fkurevija/BioShot/actions/workflows/ci.yml/badge.svg" alt="Tests" /></a>
-  <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/License-Proprietary-red.svg?style=for-the-badge" alt="License" />
   <img src="https://img.shields.io/badge/CI-passing-success?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI" />
 </p>
 
@@ -184,4 +184,4 @@ Portions of this codebase, documentation, or tests were generated or refactored 
 
 ## 📄 License
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
+This software is proprietary and all rights are reserved by the copyright holder. No license or other permission is granted. See [NOTICE](NOTICE) for the full notice.
