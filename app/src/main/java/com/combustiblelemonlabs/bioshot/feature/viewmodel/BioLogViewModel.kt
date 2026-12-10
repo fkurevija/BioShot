@@ -27,12 +27,13 @@ import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderSc
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,10 +41,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class BioShotViewModel(
     application: Application,
-    private val injectedScheduler: ReminderScheduler? = null,
+    injectedScheduler: ReminderScheduler? = null,
     /** Database file name. Production uses the default; tests pass a unique name per test. */
     private val dbName: String = BackupCoordinator.DB_NAME,
 ) : AndroidViewModel(application) {
+
+    /** Secondary constructor for Java reflection (AndroidViewModelFactory) and tests. */
+    constructor(application: Application) : this(application, null, BackupCoordinator.DB_NAME)
 
     private data class Repositories(
         val medication: MedicationRepository,
