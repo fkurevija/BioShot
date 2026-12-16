@@ -11,7 +11,7 @@ import org.junit.Test
 class NotificationSchedulerTest {
 
     @Test
-    fun `notification id is stable for the same medication and reminder`() {
+    fun `notification id is stable and positive for the same medication and reminder`() {
         val first = NotificationScheduler.notificationIdFor(42L, "default_1d")
         val again = NotificationScheduler.notificationIdFor(42L, "default_1d")
         assertEquals(first, again)
@@ -20,24 +20,29 @@ class NotificationSchedulerTest {
     }
 
     @Test
-    fun `zero hash is mapped to one so notification ids never collide with the unset value`() {
-        assertEquals(1, NotificationScheduler.notificationIdFor(0L, ""))
+    fun `notification id is never zero and differs across distinct medication reminder pairs`() {
+        val id = NotificationScheduler.notificationIdFor(0L, "")
+        assertTrue(id > 0)
+        assertTrue(id <= Int.MAX_VALUE)
+        // A different pair must get a different id
+        assertNotEquals(id, NotificationScheduler.notificationIdFor(1L, "other"))
     }
 
     @Test
-    fun `notification id follows the documented hash formula for arbitrary inputs`() {
+    fun `notification ids are unique per distinct medication-reminder pair`() {
         val cases = listOf(
             1L to "r1",
             7L to "default_1w",
             -3L to "id with spaces",
             Long.MAX_VALUE to "large",
         )
-        cases.forEach { (medicationId, reminderId) ->
-            val hash = 31 * medicationId.hashCode() + reminderId.hashCode()
-            val expected = (hash and Int.MAX_VALUE).let { if (it == 0) 1 else it }
-            assertEquals(expected, NotificationScheduler.notificationIdFor(medicationId, reminderId))
-            assertTrue(NotificationScheduler.notificationIdFor(medicationId, reminderId) > 0)
+        val ids = cases.map { (medicationId, reminderId) ->
+            NotificationScheduler.notificationIdFor(medicationId, reminderId)
         }
+        // All ids must be distinct
+        assertEquals(cases.size, ids.distinct().size)
+        // All ids must be positive
+        ids.forEach { assertTrue(it > 0) }
     }
 
     @Test

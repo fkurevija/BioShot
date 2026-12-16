@@ -1,6 +1,9 @@
 package com.combustiblelemonlabs.bioshot.feature.settings
 
+import android.Manifest.permission
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -18,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
@@ -95,6 +99,26 @@ fun DoctorExportAndSettingsScreen(
             }
         }
         pendingBackupFilePath = null
+    }
+
+    // Request POST_NOTIFICATIONS at runtime (required on Android 13+, targetSdk 37).
+    // Without it, WorkManager enqueues but notifications are silently dropped.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            // Permission granted: enable reminders. The ViewModel funnel
+            // (onRemindersChanged → invalidateReminders → rescheduleAllReminders)
+            // handles scheduling WorkManager jobs.
+            onRemindersChanged(true)
+        } else {
+            // Permission denied: keep reminders disabled, show a hint
+            Toast.makeText(
+                context,
+                "Notifications disabled — enable them in Settings to receive injection reminders.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     if (showImportDialog) {
@@ -292,8 +316,22 @@ fun DoctorExportAndSettingsScreen(
                             Switch(
                                 checked = remindersEnabled,
                                 onCheckedChange = { enabled ->
-                                    onRemindersChanged(enabled)
-                                    triggerReschedule(enabled, customReminders)
+                                    if (enabled) {
+                                        val alreadyGranted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (alreadyGranted) {
+                                            onRemindersChanged(true)
+                                            triggerReschedule(true, customReminders)
+                                        } else {
+                                            // Request runtime permission before enabling reminders
+                                            notificationPermissionLauncher.launch(permission.POST_NOTIFICATIONS)
+                                        }
+                                    } else {
+                                        onRemindersChanged(false)
+                                        triggerReschedule(false, customReminders)
+                                    }
                                 }
                             )
                         }

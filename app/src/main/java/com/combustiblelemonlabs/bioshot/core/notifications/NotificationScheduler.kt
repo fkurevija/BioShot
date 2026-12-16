@@ -8,11 +8,19 @@ import androidx.work.WorkManager
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 object NotificationScheduler {
 
     private const val LEGACY_WORK_NAME = "bioshot_injection_reminder_work"
     private const val WORK_PREFIX = "bioshot_reminder_"
+
+    // Collision-free notification IDs: counter-based map keyed by (medicationId, reminderId).
+    // The old hashCode() approach lost bits on Long medicationId and could collide across
+    // different medications/reminders, causing notifications to overwrite each other and
+    // PendingIntents to resolve to the wrong target.
+    private val notificationIdMap = mutableMapOf<Pair<Long, String>, Int>()
+    private val nextNotificationId = AtomicInteger(1)
 
     /**
      * Schedules one medication's reminders. Does not cancel other medications' work; call
@@ -29,6 +37,8 @@ object NotificationScheduler {
         preferredHour: Int = -1,
         preferredMinute: Int = -1,
     ) {
+        // Reminders are opt-in: defaults to false in SettingsRepository. If disabled or empty,
+        // no WorkManager jobs are enqueued and no notifications fire.
         if (!remindersEnabled || reminders.isEmpty()) return
 
         reminders.forEach { reminder ->
@@ -79,7 +89,11 @@ object NotificationScheduler {
 
     /** Stable per-medication, per-reminder notification id; avoids cross-medication collisions. */
     internal fun notificationIdFor(medicationId: Long, reminderId: String): Int {
-        val hash = 31 * medicationId.hashCode() + reminderId.hashCode()
-        return (hash and Int.MAX_VALUE).let { if (it == 0) 1 else it }
+        val key = Pair(medicationId, reminderId)
+        return notificationIdMap.getOrPut(key) {
+            nextNotificationId.getAndIncrement().let { id ->
+                if (id == 0) 1 else id // never return 0 (reserved for "no notification")
+            }
+        }
     }
 }

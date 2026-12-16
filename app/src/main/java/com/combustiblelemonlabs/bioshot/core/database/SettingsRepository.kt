@@ -41,6 +41,8 @@ class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
     }
 
     val remindersEnabled: Flow<Boolean> = dataStore.data.map { prefs: Preferences ->
+        // Defaults to false: reminders are opt-in. The user must toggle "Injection Reminders"
+        // on in Settings before any WorkManager notification jobs are enqueued.
         prefs[remindersEnabledKey] ?: false
     }
 

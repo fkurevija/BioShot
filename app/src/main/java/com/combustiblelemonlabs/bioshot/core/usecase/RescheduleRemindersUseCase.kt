@@ -22,6 +22,7 @@ class RescheduleRemindersUseCase(
         preferredMinute: Int = -1,
     ) {
         scheduler.cancelAll()
+        // remindersEnabled defaults to false in SettingsRepository; nothing to schedule if off.
         if (!remindersEnabled || reminders.isEmpty() || medications.isEmpty()) return
 
         medications.forEach { medication ->
