@@ -2,6 +2,7 @@ package com.combustiblelemonlabs.bioshot.feature.viewmodel
 
 import android.app.Application
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
@@ -18,6 +19,7 @@ import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,8 +64,13 @@ class ReminderInvalidationRobolectricTest {
     }
 
     private lateinit var context: Context
-    /** Unique per test, so no test ever shares a database file with another. */
-    private lateinit var dbName: String
+        /** Unique per test, so no test ever shares a database file with another. */
+        private lateinit var dbName: String
+        /**
+         * The ViewModel owns a viewModelScope with active stateIn/reschedule jobs. It must be cancelled
+         * before Dispatchers.resetMain(), otherwise resetMain races with a coroutine still on Main.
+         */
+        private lateinit var viewModel: BioShotViewModel
 
     private fun plusDays(timestamp: Long, days: Int) = java.util.Calendar.getInstance().apply {
         timeInMillis = timestamp
@@ -80,10 +87,13 @@ class ReminderInvalidationRobolectricTest {
     }
 
     @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-        BioShotDatabase.recreateTestDatabase(context, dbName)
-    }
+        fun tearDown() {
+            // The ViewModel's scope holds active stateIn/reschedule jobs on Dispatchers.Main. Cancel it
+            // before resetting Main, otherwise resetMain can race with a live coroutine and throw.
+            if (::viewModel.isInitialized) viewModel.viewModelScope.coroutineContext[Job]?.cancel()
+            Dispatchers.resetMain()
+            BioShotDatabase.recreateTestDatabase(context, dbName)
+        }
 
     @Test
     fun `newest_log_deletion_reschedules_from_creation`() = runBlocking<Unit> {
