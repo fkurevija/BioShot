@@ -54,6 +54,21 @@ class RescheduleRemindersUseCaseTest {
     }.timeInMillis
 
     @Test
+    fun requestsCarryTheEnabledPreferenceToTheScheduler() {
+        val scheduler = FakeScheduler()
+
+        RescheduleRemindersUseCase(scheduler).invoke(
+            medications = listOf(medication(1L, "Humira")),
+            injectionLogs = emptyList(),
+            remindersEnabled = true,
+            reminders = reminders,
+        )
+
+        assertTrue(scheduler.requests.isNotEmpty())
+        assertTrue(scheduler.requests.all { it.remindersEnabled })
+    }
+
+    @Test
     fun schedulesEveryMedicationFromItsOwnNewestLog() {
         val scheduler = FakeScheduler()
         val newestForFirst = plusDays(base, 7)

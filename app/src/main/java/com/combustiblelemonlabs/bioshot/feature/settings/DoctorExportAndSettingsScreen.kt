@@ -171,25 +171,24 @@ fun DoctorExportAndSettingsScreen(
                 TextButton(
                     onClick = {
                         showExportDialog = false
-                        val backupFile = pendingBackupFile
-                        if (backupFile != null) {
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                backupFile
-                            )
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_SUBJECT, "BioShot Data Backup")
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                type = "application/json"
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, "Export Data Backup").apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(shareIntent)
+                        // The dialog is only composed while pendingBackupFile is non-null, and it is
+                        // a local val, so the smart cast holds here without a second check.
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            pendingBackupFile
+                        )
+                        val sendIntent = Intent().apply {
+                            action = Intent.ACTION_SEND
+                            putExtra(Intent.EXTRA_SUBJECT, "BioShot Data Backup")
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            type = "application/json"
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
+                        val shareIntent = Intent.createChooser(sendIntent, "Export Data Backup").apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(shareIntent)
                         pendingBackupFilePath = null
                     }
                 ) {

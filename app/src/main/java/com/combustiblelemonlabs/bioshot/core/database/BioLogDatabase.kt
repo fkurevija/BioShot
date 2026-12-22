@@ -117,30 +117,30 @@ abstract class BioShotDatabase : RoomDatabase() {
         }
 
         private val migration1To2 = object : Migration(1, 2) {
-            override fun migrate(database: SupportSQLiteDatabase) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 // Real v1 databases may carry the old comma-separated columns. Decode them and
                 // remove the legacy columns so the resulting schema matches the exported v2 schema.
-                database.execSQL("ALTER TABLE injection_logs ADD COLUMN sideEffects TEXT NOT NULL DEFAULT '[]'")
-                database.execSQL("ALTER TABLE symptom_entries ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN sideEffects TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE symptom_entries ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
 
-                convertLegacyColumn(database, "injection_logs", "sideEffectsJson", "sideEffects")
-                convertLegacyColumn(database, "symptom_entries", "tagsJson", "tags")
+                convertLegacyColumn(db, "injection_logs", "sideEffectsJson", "sideEffects")
+                convertLegacyColumn(db, "symptom_entries", "tagsJson", "tags")
             }
         }
 
         private val migration2To3 = object : Migration(2, 3) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE medications ADD COLUMN customIntervalDays INTEGER NOT NULL DEFAULT 14")
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medications ADD COLUMN customIntervalDays INTEGER NOT NULL DEFAULT 14")
             }
         }
 
         private val migration3To4 = object : Migration(3, DatabaseSchema.VERSION) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE medications ADD COLUMN isInitialLoadingDose INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("ALTER TABLE medications ADD COLUMN loadingDoseAmount TEXT")
-                database.execSQL("ALTER TABLE medications ADD COLUMN inventoryCount INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("ALTER TABLE medications ADD COLUMN expirationDate INTEGER")
-                database.execSQL("CREATE TABLE IF NOT EXISTS weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, timestamp INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', bodyFatPercentage REAL, waistCm REAL, notes TEXT)")
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medications ADD COLUMN isInitialLoadingDose INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE medications ADD COLUMN loadingDoseAmount TEXT")
+                db.execSQL("ALTER TABLE medications ADD COLUMN inventoryCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE medications ADD COLUMN expirationDate INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, timestamp INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', bodyFatPercentage REAL, waistCm REAL, notes TEXT)")
             }
         }
 
