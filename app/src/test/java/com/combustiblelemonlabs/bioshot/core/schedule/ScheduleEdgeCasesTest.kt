@@ -146,10 +146,9 @@ class ScheduleEdgeCasesTest {
             nextLoadingDoseIndex = 2,
             isMaintenance = true,
         )
-        val (timestamp, index, maintenance) = loading
-        assertEquals(base + 1L, timestamp)
-        assertEquals(2, index)
-        assertTrue(maintenance)
+        assertEquals(base + 1L, loading.nextTimestamp)
+        assertEquals(2, loading.nextLoadingDoseIndex)
+        assertTrue(loading.isMaintenance)
         assertEquals(loading, loading.copy())
         assertEquals(base, loading.copy(nextTimestamp = base).nextTimestamp)
     }

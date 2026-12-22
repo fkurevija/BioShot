@@ -8,6 +8,7 @@ import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Verifies that reset rebinds the ViewModel's exposed StateFlows to the new repository holder. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ViewModelRebindRobolectricTest {
 

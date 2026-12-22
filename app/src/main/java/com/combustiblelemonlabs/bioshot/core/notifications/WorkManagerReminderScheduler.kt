@@ -15,7 +15,7 @@ class WorkManagerReminderScheduler(
             nextDoseTimeMs = request.nextDoseTimeMs,
             medicationName = request.medicationName,
             dosage = request.dosage,
-            remindersEnabled = true,
+            remindersEnabled = request.remindersEnabled,
             reminders = request.reminders,
             preferredHour = request.preferredHour,
             preferredMinute = request.preferredMinute,

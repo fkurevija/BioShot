@@ -123,6 +123,24 @@ class SettingsRepositoryRobolectricTest {
         assertEquals(-1, repository.reminderHour.first())
     }
 
+    @Test
+    fun `wrongly typed fields are skipped without aborting the rest of the import`() = runTest {
+        val malformed = buildJsonObject {
+            put("forceDark", JsonPrimitive("maybe"))
+            put("remindersEnabled", buildJsonObject { })
+            put("customRemindersList", JsonPrimitive(42))
+            put("reminderHour", JsonPrimitive("soon"))
+            put("reminderMinute", JsonPrimitive(30))
+        }
+        repository.importSettingsJson(malformed)
+
+        assertFalse(repository.forceDark.first())
+        assertFalse(repository.remindersEnabled.first())
+        assertEquals(CustomReminder.DEFAULT_REMINDERS, repository.customReminders.first())
+        assertEquals(-1, repository.reminderHour.first())
+        assertEquals(30, repository.reminderMinute.first())
+    }
+
     companion object {
         /** The delegate caches one DataStore for the whole JVM, bound to the first context's
          * dataDir. Robolectric gives each test its own temporary dataDir, so rebind it here. */

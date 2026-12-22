@@ -87,11 +87,10 @@ class MedicationSetupConstantsTest {
     @Test
     fun `biologic preset value semantics and copies behave like a data class`() {
         val preset = BiologicPreset("Humira (Adalimumab)", "40mg", ScheduleType.BIWEEKLY, 14)
-        val (name, dosage, schedule, days) = preset
-        assertEquals("Humira (Adalimumab)", name)
-        assertEquals("40mg", dosage)
-        assertEquals(ScheduleType.BIWEEKLY, schedule)
-        assertEquals(14, days)
+        assertEquals("Humira (Adalimumab)", preset.name)
+        assertEquals("40mg", preset.defaultDosage)
+        assertEquals(ScheduleType.BIWEEKLY, preset.scheduleType)
+        assertEquals(14, preset.defaultDays)
         assertEquals(preset, preset.copy())
         assertEquals(BIOLOGIC_PRESETS.first(), preset)
         assertEquals("80mg", preset.copy(defaultDosage = "80mg").defaultDosage)

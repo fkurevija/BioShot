@@ -39,6 +39,7 @@ class RescheduleRemindersUseCase(
                     reminders = reminders,
                     preferredHour = preferredHour,
                     preferredMinute = preferredMinute,
+                    remindersEnabled = remindersEnabled,
                 )
             )
         }

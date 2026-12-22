@@ -29,14 +29,13 @@ class UsecaseValueTest {
             preferredHour = 8,
             preferredMinute = 45,
         )
-        val (id, nextDose, name, dosage, list, hour, minute) = request
-        assertEquals(12L, id)
-        assertEquals(99L, nextDose)
-        assertEquals("Humira", name)
-        assertEquals("40mg", dosage)
-        assertEquals(reminders, list)
-        assertEquals(8, hour)
-        assertEquals(45, minute)
+        assertEquals(12L, request.medicationId)
+        assertEquals(99L, request.nextDoseTimeMs)
+        assertEquals("Humira", request.medicationName)
+        assertEquals("40mg", request.dosage)
+        assertEquals(reminders, request.reminders)
+        assertEquals(8, request.preferredHour)
+        assertEquals(45, request.preferredMinute)
 
         val defaults = ReminderScheduleRequest(
             medicationId = 1L,

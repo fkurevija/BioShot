@@ -106,16 +106,14 @@ class PkEdgeCasesTest {
     @Test
     fun `pk value objects expose their fields and the disclaimer is present`() {
         val dose = PkCalculator.DoseEvent(timestamp = 5L, doseAmount = 12.5, bioavailability = 0.75)
-        val (timestamp, amount, bioavailability) = dose
-        assertEquals(5L, timestamp)
-        assertEquals(12.5, amount, 1e-9)
-        assertEquals(0.75, bioavailability, 1e-9)
+        assertEquals(5L, dose.timestamp)
+        assertEquals(12.5, dose.doseAmount, 1e-9)
+        assertEquals(0.75, dose.bioavailability, 1e-9)
         assertEquals(dose, dose.copy(doseAmount = 1.0).copy(doseAmount = 12.5))
 
         val point = PkCalculator.PkDataPoint(timestamp = 7L, concentration = 3.25)
-        val (pointTime, concentration) = point
-        assertEquals(7L, pointTime)
-        assertEquals(3.25, concentration, 1e-9)
+        assertEquals(7L, point.timestamp)
+        assertEquals(3.25, point.concentration, 1e-9)
         assertEquals(point, point.copy())
         assertTrue(point.concentration != 0.0)
 

@@ -16,10 +16,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 private val Context.bioshotDataStore: DataStore<Preferences> by preferencesDataStore(name = "bioshot_settings")
 
@@ -105,14 +104,23 @@ class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
         }
     }
 
-    /** Restores a settings snapshot; unknown or malformed keys are ignored. */
+    /**
+     * Restores a settings snapshot. Each field is applied independently: a missing, malformed,
+     * or wrongly typed value is skipped and never aborts the rest of the import.
+     */
     override suspend fun importSettingsJson(settings: JsonObject) {
         dataStore.edit { prefs ->
-            settings["forceDark"]?.let { prefs[forceDarkKey] = it.jsonPrimitive.boolean }
-            settings["remindersEnabled"]?.let { prefs[remindersEnabledKey] = it.jsonPrimitive.boolean }
-            settings["customRemindersList"]?.let { prefs[customRemindersListKey] = it.jsonPrimitive.content }
-            settings["reminderHour"]?.let { prefs[reminderHourKey] = it.jsonPrimitive.int }
-            settings["reminderMinute"]?.let { prefs[reminderMinuteKey] = it.jsonPrimitive.int }
+            primitive(settings, "forceDark")?.booleanOrNull?.let { prefs[forceDarkKey] = it }
+            primitive(settings, "remindersEnabled")?.booleanOrNull?.let { prefs[remindersEnabledKey] = it }
+            primitive(settings, "customRemindersList")?.takeIf { it.isString }?.let {
+                prefs[customRemindersListKey] = it.content
+            }
+            primitive(settings, "reminderHour")?.intOrNull?.let { prefs[reminderHourKey] = it }
+            primitive(settings, "reminderMinute")?.intOrNull?.let { prefs[reminderMinuteKey] = it }
         }
     }
+
+    /** Returns the field as a primitive, or null when it is absent or an object/array. */
+    private fun primitive(settings: JsonObject, key: String): JsonPrimitive? =
+        settings[key] as? JsonPrimitive
 }

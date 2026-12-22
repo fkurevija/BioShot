@@ -1,5 +1,8 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
+import com.combustiblelemonlabs.bioshot.core.model.DeviceType
+import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
+import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +17,27 @@ class ConvertersTest {
         val serialized = converters.fromSideEffects(original)
         val deserialized = converters.toSideEffects(serialized)
         assertEquals(original, deserialized)
+    }
+
+    @Test
+    fun enumNamesRoundTripForEveryConstant() {
+        InjectionSite.entries.forEach { assertEquals(it, converters.toInjectionSite(converters.fromInjectionSite(it))) }
+        DeviceType.entries.forEach { assertEquals(it, converters.toDeviceType(converters.fromDeviceType(it))) }
+        ScheduleType.entries.forEach { assertEquals(it, converters.toScheduleType(converters.fromScheduleType(it))) }
+    }
+
+    @Test
+    fun unknownEnumNamesFallBackToDefaultsInsteadOfThrowing() {
+        assertEquals(InjectionSite.ABDOMEN_LEFT, converters.toInjectionSite("NOT_A_SITE"))
+        assertEquals(DeviceType.AUTO_INJECTOR, converters.toDeviceType(""))
+        assertEquals(ScheduleType.AS_NEEDED, converters.toScheduleType("weekly-ish"))
+    }
+
+    @Test
+    fun corruptSideEffectsJsonDecodesToEmptyListInsteadOfThrowing() {
+        assertTrue(converters.toSideEffects("{not json").isEmpty())
+        assertTrue(converters.toSideEffects("null").isEmpty())
+        assertTrue(converters.toSideEffects("").isEmpty())
     }
 
     @Test
