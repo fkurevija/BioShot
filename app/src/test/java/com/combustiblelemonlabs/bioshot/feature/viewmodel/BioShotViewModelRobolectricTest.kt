@@ -167,6 +167,28 @@ class BioShotViewModelRobolectricTest {
         }
     }
 
+    @Test
+    fun `setReminderTime saves only in-range times and ignores rejected ones`() = runBlocking {
+        val viewModel = viewModel()
+        val hourCollector = launch { viewModel.reminderHour.collect {} }
+        val minuteCollector = launch { viewModel.reminderMinute.collect {} }
+        try {
+            viewModel.setReminderTime(7, 45)
+            assertEquals(7, waitFor(viewModel.reminderHour) { it == 7 })
+            assertEquals(45, waitFor(viewModel.reminderMinute) { it == 45 })
+
+            // Out-of-range values are rejected by the repository and must not persist or reschedule.
+            viewModel.setReminderTime(99, 0)
+            viewModel.setReminderTime(7, 60)
+
+            assertEquals(7, viewModel.reminderHour.value)
+            assertEquals(45, viewModel.reminderMinute.value)
+        } finally {
+            hourCollector.cancel()
+            minuteCollector.cancel()
+        }
+    }
+
     private fun viewModel() = BioShotViewModel(context.applicationContext as Application)
 
     private suspend fun <T> waitFor(flow: StateFlow<T>, predicate: (T) -> Boolean): T = withTimeout(10_000) {

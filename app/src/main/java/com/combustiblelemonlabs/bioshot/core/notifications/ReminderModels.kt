@@ -19,10 +19,11 @@ data class CustomReminder(
 ) {
     val offsetMs: Long
         get() = when (unit) {
-            ReminderUnit.MINUTES -> amount * 60 * 1000L
-            ReminderUnit.HOURS -> amount * 3600 * 1000L
-            ReminderUnit.DAYS -> amount * 86400 * 1000L
-            ReminderUnit.WEEKS -> amount * 7 * 86400 * 1000L
+            // Multiply in Long so large amounts (e.g. thousands of weeks) cannot overflow Int.
+            ReminderUnit.MINUTES -> amount.toLong() * 60_000
+            ReminderUnit.HOURS -> amount.toLong() * 3_600_000
+            ReminderUnit.DAYS -> amount.toLong() * 86_400_000
+            ReminderUnit.WEEKS -> amount.toLong() * 604_800_000
         }
 
     fun getFormattedLabel(): String {

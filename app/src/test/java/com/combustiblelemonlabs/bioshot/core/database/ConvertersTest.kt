@@ -4,6 +4,7 @@ import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,14 +36,16 @@ class ConvertersTest {
     }
 
     @Test
-    fun unknownEnumFallbacksLogTheRawStoredValue() {
+    fun unknownEnumFallbacksLogTheTypeNameWithoutTheRawValue() {
         converters.toInjectionSite("NOT_A_SITE")
         converters.toDeviceType("")
         converters.toScheduleType("weekly-ish")
 
         assertEquals(3, logged.size)
-        assertTrue(logged[0].contains("'NOT_A_SITE'"))
-        assertTrue(logged[2].contains("'weekly-ish'"))
+        assertTrue(logged.all { it.endsWith("mapped to UNKNOWN") })
+        // Fallback log events must never echo the raw user-supplied database value.
+        assertFalse(logged.joinToString(" ").contains("NOT_A_SITE"))
+        assertFalse(logged.joinToString(" ").contains("weekly-ish"))
     }
 
     @Test
@@ -54,13 +57,13 @@ class ConvertersTest {
     }
 
     @Test
-    fun corruptSideEffectsJsonDecodesToEmptyListAndLogsRawValue() {
+    fun corruptSideEffectsJsonDecodesToEmptyListWithoutLoggingRawValue() {
         assertTrue(converters.toSideEffects("{not json").isEmpty())
         assertTrue(converters.toSideEffects("null").isEmpty())
         assertTrue(converters.toSideEffects("").isEmpty())
 
         assertEquals(3, logged.size)
-        assertTrue(logged[0].contains("{not json"))
+        assertTrue(logged.all { it == "Corrupt list JSON; decoded as empty" })
     }
 
     @Test

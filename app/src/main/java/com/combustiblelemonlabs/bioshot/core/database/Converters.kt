@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
  * Room converters. A stored value that no longer matches the current enum names or JSON shape
  * never throws and never becomes a plausible default: an unrecognised enum name maps to the
  * explicit UNKNOWN constant, and corrupt JSON decodes to an empty list. Every fallback reports the
- * raw stored value (truncated) through [onFallback], which logs at Warn level by default.
+ * event through [onFallback] (Warn by default) without echoing raw user-supplied values in logs.
  * Room's non-null entity fields rule out returning null here.
  */
 class Converters(
@@ -52,19 +52,18 @@ class Converters(
     fun toSideEffects(json: String): List<String> =
         try {
             Json.decodeFromString<List<String>>(json)
-        } catch (e: SerializationException) {
-            onFallback("Corrupt list JSON (${e.message}); decoded as empty. Raw: ${json.take(MAX_LOGGED_LENGTH)}")
+        } catch (_: SerializationException) {
+            onFallback("Corrupt list JSON; decoded as empty")
             emptyList()
         }
 
     private inline fun <reified E : Enum<E>> enumOrUnknown(value: String, unknown: E, typeName: String): E =
         enumValues<E>().firstOrNull { it.name == value } ?: run {
-            onFallback("Unknown $typeName '${value.take(MAX_LOGGED_LENGTH)}' in database; mapped to UNKNOWN")
+            onFallback("Unknown $typeName value in database; mapped to UNKNOWN")
             unknown
         }
 
     private companion object {
         const val TAG = "BioShotConverters"
-        const val MAX_LOGGED_LENGTH = 80
     }
 }
