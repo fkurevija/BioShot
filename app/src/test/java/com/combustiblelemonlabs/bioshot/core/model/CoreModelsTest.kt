@@ -17,7 +17,7 @@ class CoreModelsTest {
                 "ABDOMEN_LEFT", "ABDOMEN_RIGHT",
                 "THIGH_LEFT", "THIGH_RIGHT",
                 "ARM_LEFT", "ARM_RIGHT",
-                "BUTTOCK_LEFT", "BUTTOCK_RIGHT",
+                "BUTTOCK_LEFT", "BUTTOCK_RIGHT", "UNKNOWN",
             ),
             InjectionSite.entries.map { it.name },
         )
@@ -30,9 +30,9 @@ class CoreModelsTest {
 
     @Test
     fun `device type and schedule type enums expose the supported variants`() {
-        assertEquals(listOf("AUTO_INJECTOR", "PEN", "SYRINGE", "PUMP"), DeviceType.entries.map { it.name })
+        assertEquals(listOf("AUTO_INJECTOR", "PEN", "SYRINGE", "PUMP", "UNKNOWN"), DeviceType.entries.map { it.name })
         assertEquals(
-            listOf("WEEKLY", "BIWEEKLY", "MONTHLY", "DAILY", "AS_NEEDED", "CUSTOM"),
+            listOf("WEEKLY", "BIWEEKLY", "MONTHLY", "DAILY", "AS_NEEDED", "CUSTOM", "UNKNOWN"),
             ScheduleType.entries.map { it.name },
         )
         DeviceType.entries.forEach { assertEquals(it, DeviceType.valueOf(it.name)) }

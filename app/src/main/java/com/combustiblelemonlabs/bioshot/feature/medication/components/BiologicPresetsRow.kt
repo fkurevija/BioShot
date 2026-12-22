@@ -40,7 +40,7 @@ fun BiologicPresetsRow(
                             ScheduleType.WEEKLY -> FrequencyPreset.WEEKLY
                             ScheduleType.BIWEEKLY -> FrequencyPreset.BIWEEKLY
                             ScheduleType.MONTHLY -> FrequencyPreset.MONTHLY
-                            ScheduleType.AS_NEEDED -> FrequencyPreset.AS_NEEDED
+                            ScheduleType.AS_NEEDED, ScheduleType.UNKNOWN -> FrequencyPreset.AS_NEEDED
                             ScheduleType.CUSTOM -> FrequencyPreset.CUSTOM
                         }
                         var numText = "4"

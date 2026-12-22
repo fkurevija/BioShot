@@ -11,7 +11,9 @@ enum class InjectionSite {
     ARM_LEFT,
     ARM_RIGHT,
     BUTTOCK_LEFT,
-    BUTTOCK_RIGHT
+    BUTTOCK_RIGHT,
+    /** Stored value not recognised by this app version. Never offered for selection. */
+    UNKNOWN
 }
 
 @Serializable
@@ -19,7 +21,9 @@ enum class DeviceType {
     AUTO_INJECTOR,
     PEN,
     SYRINGE,
-    PUMP
+    PUMP,
+    /** Stored value not recognised by this app version. Never offered for selection. */
+    UNKNOWN
 }
 
 @Serializable
@@ -29,7 +33,9 @@ enum class ScheduleType {
     MONTHLY,
     DAILY,
     AS_NEEDED,
-    CUSTOM
+    CUSTOM,
+    /** Stored value not recognised by this app version. Never scheduled automatically. */
+    UNKNOWN
 }
 
 @Serializable

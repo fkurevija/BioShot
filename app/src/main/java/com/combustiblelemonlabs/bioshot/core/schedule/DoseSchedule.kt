@@ -18,7 +18,7 @@ object DoseSchedule {
         ScheduleType.WEEKLY -> 7
         ScheduleType.BIWEEKLY -> 14
         ScheduleType.MONTHLY -> 30
-        ScheduleType.AS_NEEDED -> 0
+        ScheduleType.AS_NEEDED, ScheduleType.UNKNOWN -> 0
         ScheduleType.CUSTOM -> customIntervalDays
     }
 

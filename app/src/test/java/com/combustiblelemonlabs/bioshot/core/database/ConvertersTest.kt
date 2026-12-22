@@ -9,7 +9,8 @@ import org.junit.Test
 
 class ConvertersTest {
 
-    private val converters = Converters()
+    private val logged = mutableListOf<String>()
+    private val converters = Converters(onFallback = { logged += it })
 
     @Test
     fun sideEffectsRoundTrip() {
@@ -27,17 +28,39 @@ class ConvertersTest {
     }
 
     @Test
-    fun unknownEnumNamesFallBackToDefaultsInsteadOfThrowing() {
-        assertEquals(InjectionSite.ABDOMEN_LEFT, converters.toInjectionSite("NOT_A_SITE"))
-        assertEquals(DeviceType.AUTO_INJECTOR, converters.toDeviceType(""))
-        assertEquals(ScheduleType.AS_NEEDED, converters.toScheduleType("weekly-ish"))
+    fun unknownEnumNamesMapToUnknownInsteadOfPlausibleDefaults() {
+        assertEquals(InjectionSite.UNKNOWN, converters.toInjectionSite("NOT_A_SITE"))
+        assertEquals(DeviceType.UNKNOWN, converters.toDeviceType(""))
+        assertEquals(ScheduleType.UNKNOWN, converters.toScheduleType("weekly-ish"))
     }
 
     @Test
-    fun corruptSideEffectsJsonDecodesToEmptyListInsteadOfThrowing() {
+    fun unknownEnumFallbacksLogTheRawStoredValue() {
+        converters.toInjectionSite("NOT_A_SITE")
+        converters.toDeviceType("")
+        converters.toScheduleType("weekly-ish")
+
+        assertEquals(3, logged.size)
+        assertTrue(logged[0].contains("'NOT_A_SITE'"))
+        assertTrue(logged[2].contains("'weekly-ish'"))
+    }
+
+    @Test
+    fun knownEnumNamesDoNotLogFallbacks() {
+        converters.toInjectionSite("ARM_LEFT")
+        converters.toDeviceType("PEN")
+        converters.toScheduleType("CUSTOM")
+        assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun corruptSideEffectsJsonDecodesToEmptyListAndLogsRawValue() {
         assertTrue(converters.toSideEffects("{not json").isEmpty())
         assertTrue(converters.toSideEffects("null").isEmpty())
         assertTrue(converters.toSideEffects("").isEmpty())
+
+        assertEquals(3, logged.size)
+        assertTrue(logged[0].contains("{not json"))
     }
 
     @Test

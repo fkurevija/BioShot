@@ -149,7 +149,7 @@ fun MedicationSetupWizardScreen(
             ScheduleType.WEEKLY -> FrequencyPreset.WEEKLY
             ScheduleType.BIWEEKLY -> FrequencyPreset.BIWEEKLY
             ScheduleType.MONTHLY -> FrequencyPreset.MONTHLY
-            ScheduleType.AS_NEEDED -> FrequencyPreset.AS_NEEDED
+            ScheduleType.AS_NEEDED, ScheduleType.UNKNOWN -> FrequencyPreset.AS_NEEDED
             ScheduleType.CUSTOM -> {
                 DoseSchedule.splitIntervalDays(defaultDays)?.let { (number, multiplier) ->
                     customNumberText = number.toString()
@@ -377,7 +377,7 @@ fun MedicationSetupWizardScreen(
                     expanded = deviceExpanded,
                     onDismissRequest = { deviceExpanded = false }
                 ) {
-                    DeviceType.entries.forEach { device ->
+                    DeviceType.entries.filter { it != DeviceType.UNKNOWN }.forEach { device ->
                         DropdownMenuItem(
                             text = { Text(device.name.replace("_", " ")) },
                             onClick = {

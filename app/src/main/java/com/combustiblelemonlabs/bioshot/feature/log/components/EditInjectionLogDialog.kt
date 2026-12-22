@@ -187,7 +187,7 @@ fun EditInjectionLogDialog(
                         expanded = siteExpanded,
                         onDismissRequest = { siteExpanded = false }
                     ) {
-                        InjectionSite.entries.forEach { site ->
+                        InjectionSite.entries.filter { it != InjectionSite.UNKNOWN }.forEach { site ->
                             DropdownMenuItem(
                                 text = { Text(site.name.replace("_", " ")) },
                                 onClick = {

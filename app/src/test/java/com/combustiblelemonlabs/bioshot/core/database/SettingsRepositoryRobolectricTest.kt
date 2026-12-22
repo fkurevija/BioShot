@@ -84,6 +84,91 @@ class SettingsRepositoryRobolectricTest {
     }
 
     @Test
+    fun `invalid stored reminder entries are skipped and valid ones kept`() = runTest {
+        storeRawReminders(
+            """[{"id":"ok","amount":2,"unit":"DAYS"},{"id":"","amount":1,"unit":"DAYS"},""" +
+                """{"id":"neg","amount":-3,"unit":"HOURS"},{"id":"unit","amount":1,"unit":"YEARS"},"junk"]""",
+        )
+
+        assertEquals(listOf(CustomReminder("ok", 2, ReminderUnit.DAYS)), repository.customReminders.first())
+    }
+
+    @Test
+    fun `stored reminder list with no valid entries falls back to defaults`() = runTest {
+        storeRawReminders("""[{"id":"","amount":1,"unit":"DAYS"}]""")
+
+        assertEquals(CustomReminder.DEFAULT_REMINDERS, repository.customReminders.first())
+    }
+
+    @Test
+    fun `stored empty reminder array is a deliberate empty list`() = runTest {
+        storeRawReminders("[]")
+
+        assertTrue(repository.customReminders.first().isEmpty())
+    }
+
+    @Test
+    fun `import keeps only valid reminder entries`() = runTest {
+        val incoming = buildJsonObject {
+            put(
+                "customRemindersList",
+                JsonPrimitive("""[{"id":"ok","amount":0,"unit":"MINUTES"},{"id":"bad","amount":-1,"unit":"DAYS"}]"""),
+            )
+        }
+        repository.importSettingsJson(incoming)
+
+        assertEquals(listOf(CustomReminder("ok", 0, ReminderUnit.MINUTES)), repository.customReminders.first())
+    }
+
+    @Test
+    fun `import with an unusable reminder list leaves the stored list untouched`() = runTest {
+        val kept = listOf(CustomReminder("keep", 1, ReminderUnit.DAYS))
+        repository.setCustomReminders(kept)
+        val incoming = buildJsonObject {
+            put("customRemindersList", JsonPrimitive("""[{"id":"","amount":1,"unit":"DAYS"}]"""))
+        }
+        repository.importSettingsJson(incoming)
+
+        assertEquals(kept, repository.customReminders.first())
+    }
+
+    @Test
+    fun `reminder time setter rejects out-of-range values without clamping`() = runTest {
+        assertTrue(repository.setReminderTime(7, 45))
+
+        assertFalse(repository.setReminderTime(99, 0))
+        assertFalse(repository.setReminderTime(24, 0))
+        assertFalse(repository.setReminderTime(-1, 0))
+        assertFalse(repository.setReminderTime(7, 60))
+        assertFalse(repository.setReminderTime(7, -1))
+
+        assertEquals(7, repository.reminderHour.first())
+        assertEquals(45, repository.reminderMinute.first())
+    }
+
+    @Test
+    fun `reminder time setter accepts the inclusive bounds`() = runTest {
+        assertTrue(repository.setReminderTime(0, 0))
+        assertTrue(repository.setReminderTime(23, 59))
+
+        assertEquals(23, repository.reminderHour.first())
+        assertEquals(59, repository.reminderMinute.first())
+    }
+
+    @Test
+    fun `import skips out-of-range reminder hour and minute`() = runTest {
+        repository.setReminderTime(7, 45)
+        val incoming = buildJsonObject {
+            put("reminderHour", JsonPrimitive(99))
+            put("reminderMinute", JsonPrimitive(60))
+        }
+        repository.importSettingsJson(incoming)
+
+        assertEquals(7, repository.reminderHour.first())
+        assertEquals(45, repository.reminderMinute.first())
+    }
+
+    @Test
     fun `export emits only persisted keys and import restores them`() = runTest {
         repository.setForceDark(true)
         repository.setRemindersEnabled(true)
@@ -139,6 +224,10 @@ class SettingsRepositoryRobolectricTest {
         assertEquals(CustomReminder.DEFAULT_REMINDERS, repository.customReminders.first())
         assertEquals(-1, repository.reminderHour.first())
         assertEquals(30, repository.reminderMinute.first())
+    }
+
+    private suspend fun storeRawReminders(raw: String) {
+        dataStore(context).edit { it[stringPreferencesKey("customRemindersList")] = raw }
     }
 
     companion object {
