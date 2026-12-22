@@ -1,5 +1,6 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
+import android.util.Log
 import androidx.room.TypeConverter
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
@@ -9,32 +10,36 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * Room converters. Stored values that no longer match the current enum names or JSON shape
- * fall back to a safe default instead of throwing, so one bad row cannot crash every query
- * that touches its table. Room's non-null entity fields rule out returning null here.
+ * Room converters. A stored value that no longer matches the current enum names or JSON shape
+ * never throws and never becomes a plausible default: an unrecognised enum name maps to the
+ * explicit UNKNOWN constant, and corrupt JSON decodes to an empty list. Every fallback reports the
+ * event through [onFallback] (Warn by default) without echoing raw user-supplied values in logs.
+ * Room's non-null entity fields rule out returning null here.
  */
-class Converters {
+class Converters(
+    private val onFallback: (String) -> Unit = { message -> Log.w(TAG, message) },
+) {
     @TypeConverter
     fun fromInjectionSite(value: InjectionSite): String = value.name
 
     @TypeConverter
     fun toInjectionSite(value: String): InjectionSite =
-        enumOrDefault(value, default = InjectionSite.ABDOMEN_LEFT)
+        enumOrUnknown(value, InjectionSite.UNKNOWN, "InjectionSite")
 
     @TypeConverter
     fun fromDeviceType(value: DeviceType): String = value.name
 
     @TypeConverter
     fun toDeviceType(value: String): DeviceType =
-        enumOrDefault(value, default = DeviceType.AUTO_INJECTOR)
+        enumOrUnknown(value, DeviceType.UNKNOWN, "DeviceType")
 
     @TypeConverter
     fun fromScheduleType(value: ScheduleType): String = value.name
 
-    /** AS_NEEDED is the conservative fallback: it never implies an automatic schedule. */
+    /** UNKNOWN is never scheduled automatically, the same as AS_NEEDED. */
     @TypeConverter
     fun toScheduleType(value: String): ScheduleType =
-        enumOrDefault(value, default = ScheduleType.AS_NEEDED)
+        enumOrUnknown(value, ScheduleType.UNKNOWN, "ScheduleType")
 
     /**
      * Single converter pair shared by any `List<String>` Room field (injection_logs.side_effects
@@ -48,9 +53,17 @@ class Converters {
         try {
             Json.decodeFromString<List<String>>(json)
         } catch (_: SerializationException) {
+            onFallback("Corrupt list JSON; decoded as empty")
             emptyList()
         }
 
-    private inline fun <reified E : Enum<E>> enumOrDefault(value: String, default: E): E =
-        enumValues<E>().firstOrNull { it.name == value } ?: default
+    private inline fun <reified E : Enum<E>> enumOrUnknown(value: String, unknown: E, typeName: String): E =
+        enumValues<E>().firstOrNull { it.name == value } ?: run {
+            onFallback("Unknown $typeName value in database; mapped to UNKNOWN")
+            unknown
+        }
+
+    private companion object {
+        const val TAG = "BioShotConverters"
+    }
 }

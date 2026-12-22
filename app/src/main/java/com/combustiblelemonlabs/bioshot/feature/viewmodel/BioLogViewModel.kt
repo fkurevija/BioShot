@@ -184,8 +184,9 @@ class BioShotViewModel(
 
     fun setReminderTime(hour: Int, minute: Int) {
         viewModelScope.launch {
-            settingsRepository.setReminderTime(hour, minute)
-            invalidateReminders()
+            val saved = settingsRepository.setReminderTime(hour, minute)
+            // Only reschedule when the time was actually persisted; out-of-range values are rejected.
+            if (saved) invalidateReminders()
         }
     }
 

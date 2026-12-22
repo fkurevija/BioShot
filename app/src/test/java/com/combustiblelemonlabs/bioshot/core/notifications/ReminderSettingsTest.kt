@@ -21,6 +21,17 @@ class ReminderSettingsTest {
     }
 
     @Test
+    fun customReminder_offsetMsDoesNotOverflowForLargeAmounts() {
+        val maxWeeks = CustomReminder(amount = Int.MAX_VALUE, unit = ReminderUnit.WEEKS)
+        assertEquals(Int.MAX_VALUE.toLong() * 604_800_000, maxWeeks.offsetMs)
+
+        val maxDays = CustomReminder(amount = Int.MAX_VALUE, unit = ReminderUnit.DAYS)
+        assertEquals(Int.MAX_VALUE.toLong() * 86_400_000, maxDays.offsetMs)
+
+        // Signed amounts keep their sign instead of wrapping around.
+        assertEquals((-1).toLong() * 60_000, CustomReminder(amount = -1, unit = ReminderUnit.MINUTES).offsetMs)
+    }
+    @Test
     fun customReminder_formattedLabels() {
         val tenMins = CustomReminder(amount = 10, unit = ReminderUnit.MINUTES)
         assertEquals("10 minutes before", tenMins.getFormattedLabel())

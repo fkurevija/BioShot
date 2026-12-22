@@ -1,6 +1,7 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,15 +13,23 @@ import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 
 private val Context.bioshotDataStore: DataStore<Preferences> by preferencesDataStore(name = "bioshot_settings")
+
+private const val SETTINGS_TAG = "BioShotSettings"
+private val HOUR_RANGE = 0..23
+private val MINUTE_RANGE = 0..59
 
 /**
  * Repository over DataStore preferences for app settings (dark theme, reminder preferences, notification time).
@@ -48,11 +57,7 @@ class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
     val customReminders: Flow<List<CustomReminder>> = dataStore.data.map { prefs: Preferences ->
         val jsonStr = prefs[customRemindersListKey]
         if (!jsonStr.isNullOrBlank()) {
-            try {
-                Json.decodeFromString<List<CustomReminder>>(jsonStr)
-            } catch (e: Exception) {
-                CustomReminder.DEFAULT_REMINDERS
-            }
+            decodeValidReminders(jsonStr) ?: CustomReminder.DEFAULT_REMINDERS
         } else {
             CustomReminder.DEFAULT_REMINDERS
         }
@@ -85,11 +90,20 @@ class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
         }
     }
 
-    suspend fun setReminderTime(hour: Int, minute: Int) {
+    /**
+     * Persists a reminder time. Out-of-range values (hour 0-23, minute 0-59) are rejected, never
+     * clamped. Returns false when nothing was saved.
+     */
+    suspend fun setReminderTime(hour: Int, minute: Int): Boolean {
+        if (hour !in HOUR_RANGE || minute !in MINUTE_RANGE) {
+            Log.w(SETTINGS_TAG, "Rejected reminder time $hour:$minute")
+            return false
+        }
         dataStore.edit { prefs ->
             prefs[reminderHourKey] = hour
             prefs[reminderMinuteKey] = minute
         }
+        return true
     }
 
     /** Raw settings snapshot for backup/restore. Only persisted keys are emitted. */
@@ -112,12 +126,48 @@ class SettingsRepository(private val context: Context) : SettingsSnapshotStore {
         dataStore.edit { prefs ->
             primitive(settings, "forceDark")?.booleanOrNull?.let { prefs[forceDarkKey] = it }
             primitive(settings, "remindersEnabled")?.booleanOrNull?.let { prefs[remindersEnabledKey] = it }
-            primitive(settings, "customRemindersList")?.takeIf { it.isString }?.let {
-                prefs[customRemindersListKey] = it.content
+            primitive(settings, "customRemindersList")?.takeIf { it.isString }?.let { element ->
+                // Store only the entries that pass validation; an unusable list leaves the stored one untouched.
+                decodeValidReminders(element.content)?.let {
+                    prefs[customRemindersListKey] = Json.encodeToString(it)
+                }
             }
-            primitive(settings, "reminderHour")?.intOrNull?.let { prefs[reminderHourKey] = it }
-            primitive(settings, "reminderMinute")?.intOrNull?.let { prefs[reminderMinuteKey] = it }
+            primitive(settings, "reminderHour")?.intOrNull?.takeIf { it in HOUR_RANGE }?.let { prefs[reminderHourKey] = it }
+            primitive(settings, "reminderMinute")?.intOrNull?.takeIf { it in MINUTE_RANGE }?.let { prefs[reminderMinuteKey] = it }
         }
+    }
+
+    /**
+     * Decodes a stored reminder list entry by entry, so one bad entry cannot discard the rest.
+     * Returns null when the value is unusable as a whole: not a JSON array, or non-empty with no
+     * valid entries. An empty array is a valid, deliberate empty list.
+     */
+    private fun decodeValidReminders(raw: String): List<CustomReminder>? {
+        val array = try {
+            Json.parseToJsonElement(raw) as? JsonArray
+        } catch (_: SerializationException) {
+            null
+        }
+        if (array == null) {
+            Log.w(SETTINGS_TAG, "customRemindersList is not a JSON array; ignoring stored value")
+            return null
+        }
+        val valid = array.mapNotNull { decodeReminderOrNull(it) }
+        if (valid.size < array.size) {
+            Log.w(SETTINGS_TAG, "Skipped ${array.size - valid.size} invalid customRemindersList entries")
+        }
+        if (array.isNotEmpty() && valid.isEmpty()) return null
+        return valid
+    }
+
+    /** An entry is valid when it decodes, has a non-blank id, and has a non-negative amount. */
+    private fun decodeReminderOrNull(element: JsonElement): CustomReminder? {
+        val reminder = try {
+            Json.decodeFromJsonElement<CustomReminder>(element)
+        } catch (_: SerializationException) {
+            return null
+        }
+        return reminder.takeIf { it.id.isNotBlank() && it.amount >= 0 }
     }
 
     /** Returns the field as a primitive, or null when it is absent or an object/array. */

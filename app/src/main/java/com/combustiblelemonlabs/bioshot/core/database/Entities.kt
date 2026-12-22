@@ -32,6 +32,7 @@ fun MedicationEntity.getFormattedFrequency(): String {
         ScheduleType.BIWEEKLY -> "Every 2 Weeks"
         ScheduleType.MONTHLY -> "Monthly"
         ScheduleType.AS_NEEDED -> "As Needed"
+        ScheduleType.UNKNOWN -> "Unknown"
         ScheduleType.CUSTOM -> {
             val days = customIntervalDays.coerceAtLeast(1)
             if (days % 30 == 0) {

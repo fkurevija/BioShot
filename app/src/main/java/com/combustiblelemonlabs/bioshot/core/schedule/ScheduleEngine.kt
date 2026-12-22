@@ -60,7 +60,7 @@ object ScheduleEngine {
             ScheduleType.WEEKLY -> 7
             ScheduleType.BIWEEKLY -> 14
             ScheduleType.MONTHLY -> 30 // Approximate or Calendar month
-            ScheduleType.AS_NEEDED -> 0 // Manual / As Needed has no automatic next date unless specified
+            ScheduleType.AS_NEEDED, ScheduleType.UNKNOWN -> 0 // Manual / As Needed has no automatic next date unless specified
             ScheduleType.CUSTOM -> customIntervalDays.coerceAtLeast(1)
         }
 

@@ -14,7 +14,7 @@ object SiteRotation {
     /** First site outside the recent window; falls back to the first configured site. */
     fun recommendedSite(
         recentSites: List<InjectionSite>,
-        allSites: List<InjectionSite> = InjectionSite.entries,
+        allSites: List<InjectionSite> = InjectionSite.entries.filter { it != InjectionSite.UNKNOWN },
     ): InjectionSite {
         val recent = recentSites.take(RECENT_WINDOW).toSet()
         return allSites.firstOrNull { it !in recent } ?: allSites.first()
