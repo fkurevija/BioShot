@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -194,6 +195,27 @@ class MigrationAndBackupRobolectricTest {
         assertEquals(drugId, runBlocking { db.medicationDao().getMedicationById(1L)?.drugId })
         assertEquals(1, runBlocking { db.drugDao().getAllDrugsList() }.size)
         assertEquals("Adalimumab", runBlocking { db.drugDao().getDrugById(drugId) }?.genericName)
+    }
+
+    @Test
+    fun migration4To5GetDrugByNdcCodeReturnsCorrectDrug() {
+        seedV4Database()
+        val db = BioShotDatabase.getDatabase(context)
+        runBlocking { db.medicationDao().getMedicationById(1L) }
+
+        val drugId = runBlocking {
+            db.drugDao().insertDrug(
+                DrugEntity(name = "Humira", genericName = "Adalimumab", manufacturer = "AbbVie", ndcCode = "0074-3402")
+            )
+        }
+
+        val found = runBlocking { db.drugDao().getDrugByNdcCode("0074-3402") }
+        assertEquals(drugId, found?.id)
+        assertEquals("Humira", found?.name)
+        assertEquals("AbbVie", found?.manufacturer)
+
+        val notFound = runBlocking { db.drugDao().getDrugByNdcCode("9999-9999") }
+        assertNull(notFound)
     }
 
     private fun seedV4Database() {

@@ -129,6 +129,9 @@ interface DrugDao {
     @Query("SELECT * FROM drugs WHERE id = :drugId")
     suspend fun getDrugById(drugId: Long): DrugEntity?
 
+    @Query("SELECT * FROM drugs WHERE ndcCode = :ndcCode")
+    suspend fun getDrugByNdcCode(ndcCode: String): DrugEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDrug(drug: DrugEntity): Long
 
