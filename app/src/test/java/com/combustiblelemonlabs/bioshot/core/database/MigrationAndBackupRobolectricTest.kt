@@ -86,7 +86,7 @@ class MigrationAndBackupRobolectricTest {
     }
 
     @Test
-    fun backupBeforeMigrationKeepsAllFourTablesAndPrecedesMigration() {
+    fun `backupBeforeMigrationKeepsAllFourTablesAndPrecedesMigration`() {
         seedDatabase(1, V1_HASH, legacyColumns = true, customInterval = false, weightTable = false)
         val backupDir = context.getExternalFilesDir(null)?.let { java.io.File(it, "bioshot_backups") }
             ?: java.io.File(context.filesDir, "bioshot_backups")
@@ -167,6 +167,81 @@ class MigrationAndBackupRobolectricTest {
         }
     }
 
+    @Test
+    fun migration4To5AddsDrugIdColumnAndDrugsTable() {
+        seedV4Database()
+        val db = BioShotDatabase.getDatabase(context)
+
+        // Force the connection open so the 4 -> 5 migration runs before inspecting the raw file.
+        val medication = runBlocking { db.medicationDao().getMedicationById(1L) }
+
+        assertTrue(columns("medications").contains("drugId"))
+        assertTrue(tables().contains("drugs"))
+
+        assertEquals("Humira", medication?.name)
+        assertEquals(21, medication?.customIntervalDays)
+        assertEquals(null, medication?.drugId)
+        assertEquals(1, runBlocking { db.injectionLogDao().getAllInjectionLogsList() }.size)
+
+        val drugId = runBlocking {
+            db.drugDao().insertDrug(
+                DrugEntity(name = "Humira", genericName = "Adalimumab", manufacturer = "AbbVie", ndcCode = "0074-3402")
+            )
+        }
+        runBlocking {
+            db.medicationDao().updateMedication(medication!!.copy(drugId = drugId))
+        }
+        assertEquals(drugId, runBlocking { db.medicationDao().getMedicationById(1L)?.drugId })
+        assertEquals(1, runBlocking { db.drugDao().getAllDrugsList() }.size)
+        assertEquals("Adalimumab", runBlocking { db.drugDao().getDrugById(drugId) }?.genericName)
+    }
+
+    private fun seedV4Database() {
+        val file = context.getDatabasePath(BackupCoordinator.DB_NAME)
+        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            db.execSQL(
+                "CREATE TABLE medications (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, dosage TEXT NOT NULL, frequency TEXT NOT NULL, " +
+                        "customIntervalDays INTEGER NOT NULL DEFAULT 14, deviceType TEXT NOT NULL, " +
+                        "notes TEXT, createdAt INTEGER NOT NULL, isInitialLoadingDose INTEGER NOT NULL DEFAULT 0, " +
+                        "loadingDoseAmount TEXT, inventoryCount INTEGER NOT NULL DEFAULT 0, expirationDate INTEGER)"
+            )
+            db.execSQL(
+                "CREATE TABLE injection_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "medicationId INTEGER NOT NULL, timestamp INTEGER NOT NULL, site TEXT NOT NULL, " +
+                        "dosageGiven TEXT NOT NULL, lotNumber TEXT, notes TEXT, painLevel INTEGER, sideEffects TEXT NOT NULL DEFAULT '[]')"
+            )
+            db.execSQL(
+                "CREATE TABLE symptom_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, severity INTEGER NOT NULL, symptomName TEXT NOT NULL, " +
+                        "notes TEXT, tags TEXT NOT NULL DEFAULT '[]')"
+            )
+            db.execSQL(
+                "CREATE TABLE weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, timestamp INTEGER NOT NULL, " +
+                        "weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', bodyFatPercentage REAL, " +
+                        "waistCm REAL, notes TEXT)"
+            )
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$V4_HASH')")
+            db.execSQL(
+                "INSERT INTO medications (id, name, dosage, frequency, deviceType, notes, createdAt, customIntervalDays) " +
+                        "VALUES (1, 'Humira', '40mg', 'WEEKLY', 'PEN', 'legacy', 1000, 21)"
+            )
+            db.execSQL(
+                "INSERT INTO injection_logs (id, medicationId, timestamp, site, dosageGiven, sideEffects) " +
+                        "VALUES (1, 1, 1000, 'ABDOMEN_LEFT', '40mg', '[\"nausea\"]')"
+            )
+            db.execSQL(
+                "INSERT INTO symptom_entries (id, timestamp, severity, symptomName, tags) " +
+                        "VALUES (1, 1000, 5, 'Flare', '[\"flare\"]')"
+            )
+            db.execSQL("PRAGMA user_version = 4")
+        } finally {
+            db.close()
+        }
+    }
+
     private fun openReadonly() = SQLiteDatabase.openDatabase(
         context.getDatabasePath(BackupCoordinator.DB_NAME).path,
         null,
@@ -211,5 +286,6 @@ class MigrationAndBackupRobolectricTest {
         const val V1_HASH = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val V2_HASH = "5596f5205fdda05f1e361ded6a038a9c"
         const val V3_HASH = "07a344d4ee48b1587877300b1241d223"
+        const val V4_HASH = "4c908fe7395b2982eb754e93fb6e2036"
     }
 }

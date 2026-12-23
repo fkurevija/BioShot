@@ -8,7 +8,7 @@ import java.io.File
 class SchemaVersionTest {
     @Test
     fun `backup gate shares Room's declared schema version`() {
-        assertEquals(4, DatabaseSchema.VERSION)
+        assertEquals(5, DatabaseSchema.VERSION)
         assertEquals(DatabaseSchema.VERSION, BackupCoordinator.SCHEMA_VERSION)
         val schemaDir = File("schemas/com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase")
             .takeIf { it.exists() }

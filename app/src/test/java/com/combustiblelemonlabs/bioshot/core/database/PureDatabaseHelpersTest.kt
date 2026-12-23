@@ -59,7 +59,7 @@ class PureDatabaseHelpersTest {
         BackupCoordinator.ConflictStrategy.entries.forEach {
             assertEquals(it, BackupCoordinator.ConflictStrategy.valueOf(it.name))
         }
-        assertEquals(4, BackupCoordinator.SCHEMA_VERSION)
+        assertEquals(5, BackupCoordinator.SCHEMA_VERSION)
         assertEquals("bioshot_database", BackupCoordinator.DB_NAME)
     }
 }
