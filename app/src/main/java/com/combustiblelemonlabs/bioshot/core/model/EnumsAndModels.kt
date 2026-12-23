@@ -40,7 +40,8 @@ data class Medication(
     val frequency: ScheduleType,
     val deviceType: DeviceType,
     val notes: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val drugId: Long? = null
 )
 
 @Serializable
