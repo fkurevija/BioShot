@@ -126,7 +126,8 @@ val robolectricPropertiesDir = layout.buildDirectory.dir("generated/robolectric/
 robolectricPropertiesDir.mkdirs()
 File(robolectricPropertiesDir, "robolectric.properties")
     .writeText("sdk=${libs.versions.compileSdk.get()}\n")
-android.sourceSets.getByName("test").resources.srcDir(robolectricPropertiesDir)
+val testResources = android.sourceSets.getByName("test").resources
+testResources.directories.add(robolectricPropertiesDir.absolutePath)
 
 tasks.withType<Test> {
     configure<JacocoTaskExtension> {
