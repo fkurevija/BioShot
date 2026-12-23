@@ -1,6 +1,8 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
@@ -8,7 +10,18 @@ import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import kotlinx.serialization.Serializable
 
 @Serializable
-@Entity(tableName = "medications")
+@Entity(
+    tableName = "medications",
+    foreignKeys = [
+        ForeignKey(
+            entity = DrugEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["drugId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["drugId"], name = "idx_medications_drugId")]
+)
 data class MedicationEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -22,7 +35,8 @@ data class MedicationEntity(
     val isInitialLoadingDose: Boolean = false,
     val loadingDoseAmount: String? = null,
     val inventoryCount: Int = 0,
-    val expirationDate: Long? = null
+    val expirationDate: Long? = null,
+    val drugId: Long? = null
 )
 
 fun MedicationEntity.getFormattedFrequency(): String {
@@ -85,4 +99,16 @@ data class WeightLogEntity(
     val bodyFatPercentage: Double? = null,
     val waistCm: Double? = null,
     val notes: String? = null
+)
+
+@Serializable
+@Entity(tableName = "drugs")
+data class DrugEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val name: String,
+    val genericName: String? = null,
+    val manufacturer: String? = null,
+    val ndcCode: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
 )

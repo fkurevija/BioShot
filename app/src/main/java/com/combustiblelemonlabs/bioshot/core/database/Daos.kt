@@ -117,3 +117,30 @@ interface WeightDao {
     @Query("DELETE FROM weight_logs")
     suspend fun deleteAllWeightLogs()
 }
+
+@Dao
+interface DrugDao {
+    @Query("SELECT * FROM drugs ORDER BY name ASC")
+    fun getAllDrugs(): Flow<List<DrugEntity>>
+
+    @Query("SELECT * FROM drugs ORDER BY name ASC")
+    suspend fun getAllDrugsList(): List<DrugEntity>
+
+    @Query("SELECT * FROM drugs WHERE id = :drugId")
+    suspend fun getDrugById(drugId: Long): DrugEntity?
+
+    @Query("SELECT * FROM drugs WHERE ndcCode = :ndcCode")
+    suspend fun getDrugByNdcCode(ndcCode: String): DrugEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrug(drug: DrugEntity): Long
+
+    @Update
+    suspend fun updateDrug(drug: DrugEntity)
+
+    @Delete
+    suspend fun deleteDrug(drug: DrugEntity)
+
+    @Query("DELETE FROM drugs")
+    suspend fun deleteAllDrugs()
+}

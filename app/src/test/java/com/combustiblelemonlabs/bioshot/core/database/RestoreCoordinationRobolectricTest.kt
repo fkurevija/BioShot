@@ -54,7 +54,7 @@ class RestoreCoordinationRobolectricTest {
     @Test
     fun `settings failure rolls back the room writes performed by the same restore`() = runBlocking {
         database.medicationDao().insertMedication(medication("Humira"))
-        val backup = """{"schemaVersion":4,"tables":{"medications":[{"id":77,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]},"settings":{"forceDark":false}}"""
+        val backup = """{"schemaVersion":5,"tables":{"medications":[{"id":77,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]},"settings":{"forceDark":false}}"""
         val failingStore = FailingSettingsStore()
 
         val result = BackupCoordinator.importJson(
@@ -71,7 +71,7 @@ class RestoreCoordinationRobolectricTest {
 
     @Test
     fun `a failing settings rollback is surfaced as a suppressed failure`() = runBlocking {
-        val backup = """{"schemaVersion":4,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]},"settings":{"forceDark":false}}"""
+        val backup = """{"schemaVersion":5,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]},"settings":{"forceDark":false}}"""
         val failingStore = FailingSettingsStore(failEveryImport = true)
 
         val result = BackupCoordinator.importJson(

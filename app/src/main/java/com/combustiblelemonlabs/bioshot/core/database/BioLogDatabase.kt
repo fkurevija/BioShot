@@ -16,7 +16,8 @@ import kotlinx.serialization.json.Json
         MedicationEntity::class,
         InjectionLogEntity::class,
         SymptomEntryEntity::class,
-        WeightLogEntity::class
+        WeightLogEntity::class,
+        DrugEntity::class
     ],
     version = DatabaseSchema.VERSION,
     exportSchema = true
@@ -28,6 +29,7 @@ abstract class BioShotDatabase : RoomDatabase() {
     abstract fun injectionLogDao(): InjectionLogDao
     abstract fun symptomDao(): SymptomDao
     abstract fun weightDao(): WeightDao
+    abstract fun drugDao(): DrugDao
 
     companion object {
         @Volatile
@@ -55,7 +57,7 @@ abstract class BioShotDatabase : RoomDatabase() {
                     BioShotDatabase::class.java,
                     dbName
                 )
-                    .addMigrations(migration1To2, migration2To3, migration3To4)
+                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5)
                     .build()
             } catch (e: Exception) {
                 // Never delete the database here: a failed migration must leave user data in place
@@ -134,13 +136,56 @@ abstract class BioShotDatabase : RoomDatabase() {
             }
         }
 
-        private val migration3To4 = object : Migration(3, DatabaseSchema.VERSION) {
+        private val migration3To4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE medications ADD COLUMN isInitialLoadingDose INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE medications ADD COLUMN loadingDoseAmount TEXT")
                 db.execSQL("ALTER TABLE medications ADD COLUMN inventoryCount INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE medications ADD COLUMN expirationDate INTEGER")
                 db.execSQL("CREATE TABLE IF NOT EXISTS weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, timestamp INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', bodyFatPercentage REAL, waistCm REAL, notes TEXT)")
+            }
+        }
+
+        private val migration4To5 = object : Migration(4, DatabaseSchema.VERSION) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // SQLite cannot add a foreign key via ALTER TABLE, so rebuild medications with the
+                // drugId column and its FK to drugs. Existing rows carry over with drugId = null.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS drugs (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "name TEXT NOT NULL, " +
+                            "genericName TEXT, " +
+                            "manufacturer TEXT, " +
+                            "ndcCode TEXT, " +
+                            "createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL("ALTER TABLE medications RENAME TO medications_v4")
+                db.execSQL(
+                    "CREATE TABLE medications (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "name TEXT NOT NULL, " +
+                            "dosage TEXT NOT NULL, " +
+                            "frequency TEXT NOT NULL, " +
+                            "customIntervalDays INTEGER NOT NULL DEFAULT 14, " +
+                            "deviceType TEXT NOT NULL, " +
+                            "notes TEXT, " +
+                            "createdAt INTEGER NOT NULL, " +
+                            "isInitialLoadingDose INTEGER NOT NULL DEFAULT 0, " +
+                            "loadingDoseAmount TEXT, " +
+                            "inventoryCount INTEGER NOT NULL DEFAULT 0, " +
+                            "expirationDate INTEGER, " +
+                            "drugId INTEGER, " +
+                            "FOREIGN KEY (drugId) REFERENCES drugs(id) ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO medications (id, name, dosage, frequency, customIntervalDays, deviceType, " +
+                            "notes, createdAt, isInitialLoadingDose, loadingDoseAmount, inventoryCount, expirationDate) " +
+                            "SELECT id, name, dosage, frequency, customIntervalDays, deviceType, notes, createdAt, " +
+                            "isInitialLoadingDose, loadingDoseAmount, inventoryCount, expirationDate " +
+                            "FROM medications_v4"
+                )
+                db.execSQL("DROP TABLE medications_v4")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_medications_drugId ON medications(drugId)")
             }
         }
 
