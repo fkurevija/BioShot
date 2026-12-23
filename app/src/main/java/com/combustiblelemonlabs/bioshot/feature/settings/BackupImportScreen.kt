@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.launch
 import com.combustiblelemonlabs.bioshot.core.usecase.BackupCoordinatorAdapter
 import com.combustiblelemonlabs.bioshot.core.usecase.BackupConflictStrategy
 import com.combustiblelemonlabs.bioshot.core.usecase.CreateBackupUseCase
@@ -181,8 +182,7 @@ fun BackupImportScreen(
                     }
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                contentDescription = "Check database errors",
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -4,6 +4,8 @@ import android.Manifest.permission
 import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -50,7 +52,7 @@ fun SettingsScreen(
     // Request POST_NOTIFICATIONS at runtime (required on Android 13+, targetSdk 37).
     // Without it, WorkManager enqueues but notifications are silently dropped.
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+        contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             // Permission granted: enable reminders. The ViewModel funnel
@@ -152,7 +154,6 @@ fun SettingsScreen(
                                 triggerReschedule(false, customReminders)
                             }
                         },
-                        contentDescription = "Reminders toggle",
                     )
                 }
 
@@ -416,7 +417,7 @@ fun SettingsScreen(
                         Text(text = "Uses system theme if disabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Switch(checked = forceDark, onCheckedChange = onForceDarkChanged, contentDescription = "Dark theme toggle")
+                Switch(checked = forceDark, onCheckedChange = onForceDarkChanged)
             }
 
             HorizontalDivider()
