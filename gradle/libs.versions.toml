@@ -33,6 +33,7 @@ datastorePreferences = "1.2.1"
 workRuntimeKtx = "2.10.0"
 compileSdk = "37"
 robolectric = "4.18.1"
+androidx-test-rules = "1.7.0"
 workTesting = "2.10.0"
 
 [libraries]
