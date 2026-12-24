@@ -1,5 +1,6 @@
 package com.combustiblelemonlabs.bioshot.feature.settings.components
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -103,7 +104,11 @@ fun DoctorReportSection(
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
                                 putExtra(Intent.EXTRA_SUBJECT, "BIOSHOT THERAPY & Symptom Report (PDF)")
-                                putExtra(Intent.EXTRA_STREAM, pdfUri)
+                                clipData = ClipData.newUri(
+                                    context.contentResolver,
+                                    "BIOSHOT Clinical PDF Report",
+                                    pdfUri
+                                )
                                 type = "application/pdf"
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
@@ -129,7 +134,11 @@ fun DoctorReportSection(
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
                                 putExtra(Intent.EXTRA_SUBJECT, "BIOSHOT HL7 FHIR Clinical Export (JSON)")
-                                putExtra(Intent.EXTRA_STREAM, fhirUri)
+                                clipData = ClipData.newUri(
+                                    context.contentResolver,
+                                    "BIOSHOT HL7 FHIR Export",
+                                    fhirUri
+                                )
                                 type = "application/json"
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }

@@ -1,5 +1,6 @@
 package com.combustiblelemonlabs.bioshot.feature.settings
 
+import android.content.ClipData
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -131,7 +132,11 @@ fun BackupImportScreen(
                         val sendIntent = Intent().apply {
                             action = Intent.ACTION_SEND
                             putExtra(Intent.EXTRA_SUBJECT, "BioShot Data Backup")
-                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(
+                                context.contentResolver,
+                                "BioShot Data Backup",
+                                uri
+                            )
                             type = "application/json"
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
