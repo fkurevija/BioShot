@@ -1,5 +1,6 @@
 package com.combustiblelemonlabs.bioshot.e2e
 
+import android.os.Build
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -7,9 +8,12 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.combustiblelemonlabs.bioshot.MainActivity
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import org.junit.runner.RunWith
 
 /**
@@ -27,6 +31,21 @@ class BioShotEndToEndFlowTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    // Espresso's InputManagerEventInjectionStrategy uses reflection to access
+    // android.hardware.input.InputManager.getInstance(), a hidden API blocked on
+    // API 30+. Declared after composeTestRule so it wraps it: on API 30+ the
+    // test is skipped before composeTestRule.apply() ever initializes Espresso.
+    @get:Rule
+    val skipEspressoOnApi30 = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                assumeTrue("Espresso InputManager hidden API blocked on API 30+",
+                    Build.VERSION.SDK_INT < 30)
+                base.evaluate()
+            }
+        }
+    }
 
     @Before
     fun setUp() {
