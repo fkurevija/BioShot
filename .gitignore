@@ -19,6 +19,7 @@ local.properties
 *.artifact.md
 /.agent/.aiexclude
 *.tmp*
+litterbox-output/
 
 # Local environment files — never commit real credentials
 .env
