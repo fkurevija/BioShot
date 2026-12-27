@@ -36,7 +36,9 @@ data class MedicationEntity(
     val loadingDoseAmount: String? = null,
     val inventoryCount: Int = 0,
     val expirationDate: Long? = null,
-    val drugId: Long? = null
+    val drugId: Long? = null,
+    val medicationType: String = "biologic",
+    val isActive: Boolean = true
 )
 
 fun MedicationEntity.getFormattedFrequency(): String {

@@ -195,6 +195,13 @@ class BioShotViewModel(
         .flatMapLatest { it?.medication?.getAllMedications() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _selectedMedicationId = MutableStateFlow(0L)
+    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
+
+    fun setSelectedMedicationId(id: Long) {
+        _selectedMedicationId.value = id
+    }
+
     // Auto-select first medication when list loads and nothing is selected yet
     init {
         viewModelScope.launch {
@@ -209,13 +216,6 @@ class BioShotViewModel(
     val injectionLogs: StateFlow<List<InjectionLogEntity>> = repositories
         .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val _selectedMedicationId = MutableStateFlow(0L)
-    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
-
-    fun setSelectedMedicationId(id: Long) {
-        _selectedMedicationId.value = id
-    }
 
     val filteredInjectionLogs: StateFlow<List<InjectionLogEntity>> = injectionLogs.combine(selectedMedicationId) { logs, selectedId ->
         if (selectedId == 0L) logs else logs.filter { it.medicationId == selectedId }
