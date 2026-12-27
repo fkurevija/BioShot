@@ -32,9 +32,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -193,9 +195,34 @@ class BioShotViewModel(
         .flatMapLatest { it?.medication?.getAllMedications() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Auto-select first medication when list loads and nothing is selected yet
+    init {
+        viewModelScope.launch {
+            medications.collect { meds ->
+                if (_selectedMedicationId.value == 0L && meds.isNotEmpty()) {
+                    _selectedMedicationId.value = meds.first().id
+                }
+            }
+        }
+    }
+
     val injectionLogs: StateFlow<List<InjectionLogEntity>> = repositories
         .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedMedicationId = MutableStateFlow(0L)
+    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
+
+    fun setSelectedMedicationId(id: Long) {
+        _selectedMedicationId.value = id
+    }
+
+    val filteredInjectionLogs: StateFlow<List<InjectionLogEntity>> = injectionLogs.combine(selectedMedicationId) { logs, selectedId ->
+        if (selectedId == 0L) logs else logs.filter { it.medicationId == selectedId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val shotCount: StateFlow<Int> = filteredInjectionLogs.map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val symptomEntries: StateFlow<List<SymptomEntryEntity>> = repositories
         .flatMapLatest { it?.symptom?.getAllSymptomEntries() ?: flowOf(emptyList()) }

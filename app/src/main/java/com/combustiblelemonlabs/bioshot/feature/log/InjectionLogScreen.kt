@@ -1,7 +1,9 @@
 package com.combustiblelemonlabs.bioshot.feature.log
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
@@ -29,6 +31,9 @@ import java.util.TimeZone
 fun InjectionLogScreen(
     medications: List<MedicationEntity>,
     injectionLogs: List<InjectionLogEntity>,
+    shotCount: Int,
+    selectedMedicationId: Long,
+    onMedicationSelected: (Long) -> Unit,
     onSaveInjectionLog: (Long, InjectionSite, String, String?, String?, Int?, List<String>, Long) -> Unit,
     onUpdateInjectionLog: (InjectionLogEntity) -> Unit,
     onDeleteInjectionLog: (InjectionLogEntity) -> Unit,
@@ -36,14 +41,6 @@ fun InjectionLogScreen(
     modifier: Modifier = Modifier,
 ) {
     var selectedSite by remember { mutableStateOf(InjectionSite.ABDOMEN_LEFT) }
-    var selectedMedicationId by remember { mutableLongStateOf(medications.firstOrNull()?.id ?: 0L) }
-
-    // Keep selectedMedicationId valid if medications list updates
-    LaunchedEffect(medications) {
-        if ((selectedMedicationId == 0L) && medications.isNotEmpty()) {
-            selectedMedicationId = medications.first().id
-        }
-    }
 
     val recommendedSite = remember(injectionLogs) {
         SiteRotation.recommendedSite(injectionLogs.map { it.site })
@@ -173,6 +170,21 @@ fun InjectionLogScreen(
                 .padding(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // Shot Count Badge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Shot Count: $shotCount",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             // Body Map Component
             InjectionLogBodyMap(
                 selectedSite = selectedSite,
@@ -183,7 +195,7 @@ fun InjectionLogScreen(
             InjectionLogInjectionForm(
                 medications = medications,
                 selectedMedicationId = selectedMedicationId,
-                onMedicationSelected = { selectedMedicationId = it },
+                onMedicationSelected = onMedicationSelected,
                 dosageGiven = dosageInput,
                 onDosageChanged = { dosageInput = it },
                 lotNumber = lotNumberInput,
@@ -200,7 +212,7 @@ fun InjectionLogScreen(
                 onShowDateTimePicker = { showDatePicker = true },
                 onSave = {
                     if (selectedMedicationId != 0L) {
-                        val med = medications.find { (id) -> id == selectedMedicationId }
+                        val med = medications.find { it.id == selectedMedicationId }
                         onSaveInjectionLog(
                             selectedMedicationId,
                             selectedSite,
@@ -257,6 +269,9 @@ fun InjectionLogScreenPreview() {
         InjectionLogScreen(
             medications = emptyList(),
             injectionLogs = emptyList(),
+            shotCount = 0,
+            selectedMedicationId = 0,
+            onMedicationSelected = {},
             onSaveInjectionLog = { _, _, _, _, _, _, _, _ -> },
             onUpdateInjectionLog = {},
             onDeleteInjectionLog = {},
