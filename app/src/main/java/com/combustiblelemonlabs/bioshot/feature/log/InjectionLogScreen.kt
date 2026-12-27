@@ -170,17 +170,6 @@ fun InjectionLogScreen(
                 .padding(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Text(
-                text = "Interactive Body Map",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Select your injection site on the anatomical map below to ensure proper site rotation and prevent tissue damage.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             // Shot Count Badge
             Box(
                 modifier = Modifier
