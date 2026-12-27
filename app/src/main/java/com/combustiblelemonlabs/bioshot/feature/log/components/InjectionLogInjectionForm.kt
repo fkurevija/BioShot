@@ -142,10 +142,11 @@ fun InjectionLogInjectionForm(
 
         // Medication selector
         if (medications.isNotEmpty()) {
+            var expanded by remember { mutableStateOf(false) }
             val selectedMed = medications.find { it.id == selectedMedicationId }
             ExposedDropdownMenuBox(
-                expanded = false,
-                onExpandedChange = {}
+                expanded = expanded,
+                onExpandedChange = { expanded = it }
             ) {
                 OutlinedTextField(
                     value = selectedMed?.name ?: "Select medication",
@@ -156,13 +157,16 @@ fun InjectionLogInjectionForm(
                     modifier = Modifier.fillMaxWidth()
                 )
                 ExposedDropdownMenu(
-                    expanded = false,
-                    onDismissRequest = {}
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
                 ) {
                     medications.forEach { med ->
                         DropdownMenuItem(
                             text = { Text(med.name) },
-                            onClick = { onMedicationSelected(med.id) }
+                            onClick = {
+                                onMedicationSelected(med.id)
+                                expanded = false
+                            }
                         )
                     }
                 }

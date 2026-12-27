@@ -195,6 +195,17 @@ class BioShotViewModel(
         .flatMapLatest { it?.medication?.getAllMedications() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Auto-select first medication when list loads and nothing is selected yet
+    init {
+        viewModelScope.launch {
+            medications.collect { meds ->
+                if (_selectedMedicationId.value == 0L && meds.isNotEmpty()) {
+                    _selectedMedicationId.value = meds.first().id
+                }
+            }
+        }
+    }
+
     val injectionLogs: StateFlow<List<InjectionLogEntity>> = repositories
         .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
