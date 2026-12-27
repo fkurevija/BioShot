@@ -25,3 +25,5 @@ litterbox-output/
 .env
 .env.*
 !.env.example
+*.bak
+screen-launch.png
