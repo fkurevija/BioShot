@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -197,29 +198,20 @@ class BioShotViewModel(
         .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _selectedMedicationId = MutableStateFlow(0L)
+    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
+
+    fun setSelectedMedicationId(id: Long) {
+        _selectedMedicationId.value = id
+    }
+
     val filteredInjectionLogs: StateFlow<List<InjectionLogEntity>> = injectionLogs.combine(selectedMedicationId) { logs, selectedId ->
-        if (selectedId == 0L) {
-            logs
-        } else {
-            logs.filter { it.medicationId == selectedId }
-        }
+        if (selectedId == 0L) logs else logs.filter { it.medicationId == selectedId }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val shotCount: StateFlow<Int> = filteredInjectionLogs.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val shotsThisMonth: StateFlow<Int> = injectionLogs.map { logs ->
-        val now = System.currentTimeMillis()
-        val cal = java.util.Calendar.getInstance()
-        cal.timeInMillis = now
-        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-        cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0)
-        cal.set(java.util.Calendar.MILLISECOND, 0)
-        val monthStart = cal.timeInMillis
-        logs.count { it.timestamp >= monthStart }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val symptomEntries: StateFlow<List<SymptomEntryEntity>> = repositories
         .flatMapLatest { it?.symptom?.getAllSymptomEntries() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -238,12 +230,6 @@ class BioShotViewModel(
         isInitialLoadingDose: Boolean = false,
         inventoryCount: Int = 0,
         expirationDate: Long? = null,
-    private val _selectedMedicationId = MutableStateFlow(0L)
-    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
-
-    fun setSelectedMedicationId(id: Long) {
-        _selectedMedicationId.value = id
-    }
     ) {
         viewModelScope.launch {
             repositories.value?.medication?.insertMedication(

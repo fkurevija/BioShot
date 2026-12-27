@@ -1,1 +1,290 @@
-1|package com.combustiblelemonlabs.bioshot.feature.log\n2|\n3|import androidx.compose.foundation.layout.*\n4|import androidx.compose.foundation.rememberScrollState\n5|import androidx.compose.foundation.verticalScroll\n6|import androidx.compose.material.icons.Icons\n7|import androidx.compose.material.icons.rounded.Settings\n8|import androidx.compose.material3.*\n9|import androidx.compose.runtime.*\n10|import androidx.compose.ui.Alignment\n11|import androidx.compose.ui.Modifier\n12|import androidx.compose.ui.graphics.vector.ImageVector\n13|import androidx.compose.ui.text.font.FontWeight\n14|import androidx.compose.ui.tooling.preview.Preview\n15|import androidx.compose.ui.unit.dp\n16|import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity\n17|import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity\n18|import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity\n19|import com.combustiblelemonlabs.bioshot.core.model.InjectionSite\n20|import com.combustiblelemonlabs.bioshot.core.model.ScheduleType\n21|import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule\n22|import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme\n23|import java.util.Calendar\n23|import java.util.TimeZone\n24|\n23|@OptIn(ExperimentalMaterial3Api::class)\n23|@Composable\n23|fun InjectionLogScreen(\n24|    medications: List<MedicationEntity>,\n25|    injectionLogs: List<InjectionLogEntity>,\n26|    shotCount: Int,\n27|    onSaveInjectionLog: (Long, InjectionSite, String, String?, String?, String?, List<String>, Long) -> Unit,\n28|    onUpdateInjectionLog: (InjectionLogEntity) -> Unit,\n29|    onDeleteInjectionLog: (InjectionLogEntity) -> Unit,\n30|    onNavigateToSettings: () -> Unit,\n31|    onMedicationSelected: (Long) -> Unit,\n32|    selectedSite: InjectionSite,\n33|    onSiteSelected: (InjectionSite) -> Unit,\n34|    selectedTimestamp: Long,\n35|    onShowDateTimePicker: () -> Unit,\n36|    onSave: () -> Unit,\n37|    modifier: Modifier = Modifier\n37|) {\n37|    val scrollState = rememberScrollState()\n37|    // The two lists are sorted independently: resolve the dose through an explicit\n37|    // medicationId instead of zipping the first element of each list.\n37|    val nextDose = remember(medications, injectionLogs) {\n37|        NextDoseResolver.soonest(medications, injectionLogs)\n37|    }\n37|    val latestMedication = nextDose?.medication\n37|    val nextDoseLog = nextDose?.lastLog\n37|    val latestLog = injectionLogs.maxByOrNull { it.timestamp }\n37|    val shotCount = shotCount\n37|    val recommendedSite = remember(injectionLogs) {\n37|        SiteRotation.recommendedSite(injectionLogs.map { it.site })\n37|    }\n37|    var dosageInput by remember { mutableStateOf(\"\") }\n37|    var lotNumberInput by remember { mutableStateOf(\"\") }\n37|    var notesInput by remember { mutableStateOf(\"\") }\n37|    var painLevelInput by remember { mutableFloatStateOf(1f) }\n37|    var selectedTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }\n37|    var showDatePicker by remember { mutableStateOf(value = false) }\n37|    var showTimePicker by remember { mutableStateOf(value = false) }\n37|    var tempDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }\n37|    var logToEdit by remember { mutableStateOf<InjectionLogEntity?>(null) }\n37|    var selectedMedicationId by remember { mutableLongStateOf(0L) }\n37|\n37|    // Keep selectedMedicationId valid if medications list updates\n37|    LaunchedEffect(medications) {\n37|        if ((selectedMedicationId == 0L) && medications.isNotEmpty()) {\n37|            selectedMedicationId = medications.first().id\n37|        }\n37|    }\n37|\n37|    if (logToEdit != null) {\n37|        EditInjectionLogDialog(\n37|            log = logToEdit!!,\n37|            medications = medications,\n37|            onDismiss = { logToEdit = null },\n37|            onSave = { updatedLog ->\n37|                onUpdateInjectionLog(updatedLog)\n37|                logToEdit = null\n37|            }\n37|        )\n37|    }\n37|\n37|    Scaffold(\n37|        modifier = modifier.fillMaxSize(),\n37|        topBar = {\n37|            TopAppBar(\n37|                title = { Text(\"Injection & Site Rotation\") },\n37|                colors = TopAppBarDefaults.topAppBarColors(\n37|                    containerColor = MaterialTheme.colorScheme.surfaceVariant,\n37|                    titleContentColor = MaterialTheme.colorScheme.onSurfaceVariant\n37|                ),\n37|                actions = {\n37|                    IconButton(onClick = onNavigateToSettings) {\n37|                        Icon(imageVector = Icons.Rounded.Settings, contentDescription = \"Settings\")\n37|                    }\n37|                }\n37|            }\n37|        ) { innerPadding ->\n37|            Column(\n37|                modifier = Modifier\n37|                    .fillMaxSize()\n37|                    .padding(innerPadding)\n37|                    .verticalScroll(scrollState)\n37|                .padding(16.dp)\n37|                .padding(bottom = 80.dp),\n37|            verticalArrangement = Arrangement.spacedBy(20.dp)\n37|        ) {\n37|            // Shot Count Badge\n37|            Box(\n37|                modifier = Modifier\n37|                    .fillMaxWidth()\n37|                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))\n37|                .padding(8.dp),\n37|                contentAlignment = Alignment.CenterHorizontally\n37|            ) {\n37|                Text(\n37|                    text = \"Shot Count: ${shotCount}\",\n37|                    style = MaterialTheme.typography.bodyMedium,\n37|                    color = MaterialTheme.colorScheme.onSurfaceVariant\n37|                )\n37|            }\n37|\n37|            Text(\n37|                text = \"Interactive Body Map\",\n37|                style = MaterialTheme.typography.headlineSmall,\n37|                fontWeight = FontWeight.Bold,\n37|                color = MaterialTheme.colorScheme.onBackground\n37|            )\n37|            Text(\n37|                text = \"Select your injection site on the anatomical map below to ensure proper site rotation and prevent tissue damage.\",\n37|                style = MaterialTheme.typography.bodyMedium,\n37|                color = MaterialTheme.colorScheme.onSurfaceVariant\n37|            )\n37|            // Body Map Component\n37|            InjectionLogBodyMap(\n37|                selectedSite = selectedSite,\n37|                onSiteSelected = { selectedSite = it }\n37|            )\n37|            // Injection Form Card\n37|            InjectionLogInjectionForm(\n37|                medications = medications,\n37|                selectedMedicationId = selectedMedicationId,\n37|                onMedicationSelected = { selectedMedicationId = it },\n37|                dosageGiven = dosageInput,\n37|                onDosageChanged = { dosageInput = it },\n37|                lotNumber = lotNumberInput,\n37|                onLotNumberChanged = { lotNumberInput = it },\n37|                painLevel = painLevelInput,\n37|                onPainLevelChanged = { painLevelInput = it },\n37|                notes = notesInput,\n37|                onNotesChanged = { notesInput = it },\n37|                selectedSite = selectedSite,\n37|                onSiteSelected = { selectedSite = it },\n37|                recentSites = injectionLogs.asSequence().take(3).map { (_, _, _, site) -> site }.toList(),\n37|                recommendedSite = recommendedSite,\n37|                selectedTimestamp = selectedTimestamp,\n37|                onShowDateTimePicker = { showDatePicker = true },\n37|                onSave = {\n37|                    if (selectedMedicationId != 0L) {\n37|                        val med = medications.find { (id) -> id == selectedMedicationId }\n37|                        onSaveInjectionLog(\n37|                            selectedMedicationId,\n37|                            selectedSite,\n37|                            dosageInput.ifBlank { med?.dosage ?: \"40mg\" },\n37|                            lotNumberInput.ifBlank { null },\n37|                            notesInput.ifBlank { null },\n37|                            painLevelInput.toInt(),\n37|                            emptyList(),\n37|                            selectedTimestamp\n37|                        )\n37|                        dosageInput = \"\"\n37|                        lotNumberInput = \"\"\n37|                        notesInput = \"\"\n37|                        selectedTimestamp = System.currentTimeMillis()\n37|                    }\n37|                }\n37|            )\n37|            // Past Logs History Section\n37|            Text(\n37|                text = \"Injection History\",\n37|                style = MaterialTheme.typography.titleLarge,\n37|                fontWeight = FontWeight.Bold\n37|            )\n37|            if (injectionLogs.isEmpty()) {\n37|                Text(\n37|                    text = \"No injection history recorded yet.\",\n37|                    style = MaterialTheme.typography.bodyMedium,\n37|                    color = MaterialTheme.colorScheme.onSurfaceVariant\n37|                )\n37|            } else {\n37|                Column(\n37|                    modifier = Modifier.fillMaxWidth(),\n37|                    verticalArrangement = Arrangement.spacedBy(8.dp)\n37|                ) {\n37|                    injectionLogs.forEach { log ->\n37|                        InjectionLogItemCard(\n37|                            log = log,\n37|                            onEdit = { logToEdit = log },\n37|                            onDelete = { onDeleteInjectionLog(log) }\n37|                        )\n37|                    }\n37|                }\n37|            }\n37|        }\n37|    }\n37|}\n264|@Preview(showBackground = true)\n265|@Composable\n266|fun InjectionLogScreenPreview() {\n267|    BioShotTheme {\n268|        InjectionLogScreen(\n269|            medications = emptyList(),\n269|            injectionLogs = emptyList(),\n269|            shotCount = 0,\n269|            onSaveInjectionLog = { _, _, _, _, _, _, _, _ -> },\n269|            onUpdateInjectionLog = {},\n269|            onDeleteInjectionLog = {},\n269|            onNavigateToSettings = {},\n269|            onMedicationSelected = {},\n269|            selectedSite = InjectionSite.ABDOMEN_LEFT,\n269|            onSiteSelected = {},\n269|            selectedTimestamp = System.currentTimeMillis(),\n269|            onShowDateTimePicker = {},\n269|            onSave = {}\n269|        )\n269|    }\n269|}"
+package com.combustiblelemonlabs.bioshot.feature.log
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
+import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
+import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
+import com.combustiblelemonlabs.bioshot.core.schedule.SiteRotation
+import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogBodyMap
+import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogInjectionForm
+import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogItemCard
+import com.combustiblelemonlabs.bioshot.feature.log.components.EditInjectionLogDialog
+import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
+import java.util.Calendar
+import java.util.TimeZone
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InjectionLogScreen(
+    medications: List<MedicationEntity>,
+    injectionLogs: List<InjectionLogEntity>,
+    shotCount: Int,
+    selectedMedicationId: Long,
+    onMedicationSelected: (Long) -> Unit,
+    onSaveInjectionLog: (Long, InjectionSite, String, String?, String?, Int?, List<String>, Long) -> Unit,
+    onUpdateInjectionLog: (InjectionLogEntity) -> Unit,
+    onDeleteInjectionLog: (InjectionLogEntity) -> Unit,
+    onNavigateToSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var selectedSite by remember { mutableStateOf(InjectionSite.ABDOMEN_LEFT) }
+
+    val recommendedSite = remember(injectionLogs) {
+        SiteRotation.recommendedSite(injectionLogs.map { it.site })
+    }
+
+    var dosageInput by remember { mutableStateOf("") }
+    var lotNumberInput by remember { mutableStateOf("") }
+    var notesInput by remember { mutableStateOf("") }
+    var painLevelInput by remember { mutableFloatStateOf(1f) }
+
+    var selectedTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(value = false) }
+    var showTimePicker by remember { mutableStateOf(value = false) }
+    var tempDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    var logToEdit by remember { mutableStateOf<InjectionLogEntity?>(null) }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedTimestamp)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = millis
+                            }
+                            val localCal = Calendar.getInstance(TimeZone.getDefault()).apply {
+                                timeInMillis = selectedTimestamp
+                                set(Calendar.YEAR, utcCal[Calendar.YEAR])
+                                set(Calendar.MONTH, utcCal[Calendar.MONTH])
+                                set(Calendar.DAY_OF_MONTH, utcCal[Calendar.DAY_OF_MONTH])
+                            }
+                            tempDateMillis = localCal.timeInMillis
+                        }
+                        showDatePicker = false
+                        showTimePicker = true
+                    },
+                ) { Text("Next (Time)") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDatePicker = false },
+                ) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val cal = Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = selectedTimestamp }
+        val timePickerState = rememberTimePickerState(
+            initialHour = cal[Calendar.HOUR_OF_DAY],
+            initialMinute = cal[Calendar.MINUTE],
+            is24Hour = false,
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Select Injection Time") },
+            text = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val calendar = Calendar.getInstance(TimeZone.getDefault()).apply {
+                            timeInMillis = tempDateMillis
+                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                            set(Calendar.MINUTE, timePickerState.minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        selectedTimestamp = calendar.timeInMillis
+                        showTimePicker = false
+                    }
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (logToEdit != null) {
+        EditInjectionLogDialog(
+            log = logToEdit!!,
+            medications = medications,
+            onDismiss = { logToEdit = null },
+            onSave = { updatedLog ->
+                onUpdateInjectionLog(updatedLog)
+                logToEdit = null
+            }
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Injection & Site Rotation") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    titleContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                actions = {
+                    IconButton(onClick = onNavigateToSettings) {
+                        Icon(imageVector = Icons.Rounded.Settings, contentDescription = "Settings")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        val scrollState = rememberScrollState()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(scrollState)
+                .padding(16.dp)
+                .padding(bottom = 80.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Text(
+                text = "Interactive Body Map",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Select your injection site on the anatomical map below to ensure proper site rotation and prevent tissue damage.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Shot Count Badge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                contentAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Shot Count: $shotCount",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Body Map Component
+            InjectionLogBodyMap(
+                selectedSite = selectedSite,
+                onSiteSelected = { selectedSite = it }
+            )
+
+            // Injection Form Card
+            InjectionLogInjectionForm(
+                medications = medications,
+                selectedMedicationId = selectedMedicationId,
+                onMedicationSelected = onMedicationSelected,
+                dosageGiven = dosageInput,
+                onDosageChanged = { dosageInput = it },
+                lotNumber = lotNumberInput,
+                onLotNumberChanged = { lotNumberInput = it },
+                painLevel = painLevelInput,
+                onPainLevelChanged = { painLevelInput = it },
+                notes = notesInput,
+                onNotesChanged = { notesInput = it },
+                selectedSite = selectedSite,
+                onSiteSelected = { selectedSite = it },
+                recentSites = injectionLogs.asSequence().take(3).map { (_, _, _, site) -> site }.toList(),
+                recommendedSite = recommendedSite,
+                selectedTimestamp = selectedTimestamp,
+                onShowDateTimePicker = { showDatePicker = true },
+                onSave = {
+                    if (selectedMedicationId != 0L) {
+                        val med = medications.find { (id) -> id == selectedMedicationId }
+                        onSaveInjectionLog(
+                            selectedMedicationId,
+                            selectedSite,
+                            dosageInput.ifBlank { med?.dosage ?: "40mg" },
+                            lotNumberInput.ifBlank { null },
+                            notesInput.ifBlank { null },
+                            painLevelInput.toInt(),
+                            emptyList(),
+                            selectedTimestamp
+                        )
+                        dosageInput = ""
+                        lotNumberInput = ""
+                        notesInput = ""
+                        selectedTimestamp = System.currentTimeMillis()
+                    }
+                }
+            )
+
+            // Past Logs History Section
+            Text(
+                text = "Injection History",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (injectionLogs.isEmpty()) {
+                Text(
+                    text = "No injection history recorded yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    injectionLogs.forEach { log ->
+                        InjectionLogItemCard(
+                            log = log,
+                            onEdit = { logToEdit = log },
+                            onDelete = { onDeleteInjectionLog(log) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun InjectionLogScreenPreview() {
+    BioShotTheme {
+        InjectionLogScreen(
+            medications = emptyList(),
+            injectionLogs = emptyList(),
+            shotCount = 0,
+            selectedMedicationId = 0,
+            onMedicationSelected = {},
+            onSaveInjectionLog = { _, _, _, _, _, _, _, _ -> },
+            onUpdateInjectionLog = {},
+            onDeleteInjectionLog = {},
+            onNavigateToSettings = {}
+        )
+    }
+}

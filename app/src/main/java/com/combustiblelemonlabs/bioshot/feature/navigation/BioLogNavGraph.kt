@@ -171,32 +171,19 @@ fun BioShotNavGraph(
                         )
                     }
                     entry<Screen.InjectionLog> {
-                    entry<Screen.InjectionLog> {
-
                         InjectionLogScreen(
-
                             medications = medications,
-
                             injectionLogs = injectionLogs,
-
                             shotCount = viewModel.shotCount.collectAsStateWithLifecycle().value,
-
-                            shotsThisMonth = viewModel.shotsThisMonth.collectAsStateWithLifecycle().value,
-
                             selectedMedicationId = viewModel.selectedMedicationId.collectAsStateWithLifecycle().value,
-
-                            onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp -> viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp); viewModel.triggerHaptics(); viewModel.playConfetti() },
-
-                            onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
-
-                            onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },
-
-                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) },
-
                             onMedicationSelected = { selectedId -> viewModel.setSelectedMedicationId(selectedId) },
-
+                            onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp ->
+                                viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp)
+                            },
+                            onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
+                            onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
                         )
-
                     }
                     entry<Screen.SymptomDiary> {
                         SymptomDiaryScreen(
