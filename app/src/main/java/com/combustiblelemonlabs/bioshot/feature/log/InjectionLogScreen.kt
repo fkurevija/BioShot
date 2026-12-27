@@ -1,7 +1,9 @@
 package com.combustiblelemonlabs.bioshot.feature.log
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
@@ -185,7 +187,7 @@ fun InjectionLogScreen(
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                     .padding(8.dp),
-                contentAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Shot Count: $shotCount",
@@ -221,7 +223,7 @@ fun InjectionLogScreen(
                 onShowDateTimePicker = { showDatePicker = true },
                 onSave = {
                     if (selectedMedicationId != 0L) {
-                        val med = medications.find { (id) -> id == selectedMedicationId }
+                        val med = medications.find { it.id == selectedMedicationId }
                         onSaveInjectionLog(
                             selectedMedicationId,
                             selectedSite,
