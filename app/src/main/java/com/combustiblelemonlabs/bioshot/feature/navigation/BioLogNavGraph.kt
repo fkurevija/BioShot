@@ -19,6 +19,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.combustiblelemonlabs.bioshot.feature.chart.PkChartScreen
 import com.combustiblelemonlabs.bioshot.feature.dashboard.DashboardScreen
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogScreen
+import com.combustiblelemonlabs.bioshot.feature.medication.MedicationDraft
 import com.combustiblelemonlabs.bioshot.feature.medication.MedicationListScreen
 import com.combustiblelemonlabs.bioshot.feature.medication.MedicationSetupWizardScreen
 import com.combustiblelemonlabs.bioshot.feature.settings.DoctorExportAndSettingsScreen
@@ -129,15 +130,22 @@ fun BioShotNavGraph(
                                 backStack.add(Screen.MedicationSetupWizard(medication.id))
                             },
                             onDeleteMedication = { viewModel.deleteMedication(it) },
+                            onDeactivateMedication = { viewModel.deactivateMedication(it) },
+                            onActivateMedication = { viewModel.activateMedication(it) },
                             onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
                         )
                     }
                     entry<Screen.MedicationSetupWizard> { key ->
                         val initialMedication = medications.firstOrNull { it.id == key.medicationId }
+                        var pendingDraft by remember { mutableStateOf<MedicationDraft?>(null) }
+                        var showConflictDialog by remember { mutableStateOf(false) }
+                        val activeSameType = medications.firstOrNull { it.isActive && it.medicationType == pendingDraft?.medicationType }
+
                         MedicationSetupWizardScreen(
                             initialMedication = initialMedication,
                             onSaveMedication = { draft ->
                                 if (initialMedication != null) {
+                                    // Editing existing — just update
                                     viewModel.updateMedication(
                                         initialMedication.copy(
                                             name = draft.name,
@@ -150,9 +158,33 @@ fun BioShotNavGraph(
                                             loadingDoseAmount = draft.dosage.takeIf { draft.isInitialLoadingDose },
                                             inventoryCount = draft.inventoryCount,
                                             expirationDate = draft.expirationDate,
+                                            medicationType = draft.medicationType,
                                         )
                                     )
+                                    pop()
+                                } else if (draft.isActive) {
+                                    // New active med — check for conflict
+                                    pendingDraft = draft
+                                    val existing = medications.firstOrNull { it.isActive && it.medicationType == draft.medicationType }
+                                    if (existing != null) {
+                                        showConflictDialog = true
+                                    } else {
+                                        viewModel.insertMedication(
+                                            name = draft.name,
+                                            dosage = draft.dosage,
+                                            frequency = draft.frequency,
+                                            customIntervalDays = draft.customIntervalDays,
+                                            deviceType = draft.deviceType,
+                                            notes = draft.notes,
+                                            isInitialLoadingDose = draft.isInitialLoadingDose,
+                                            inventoryCount = draft.inventoryCount,
+                                            expirationDate = draft.expirationDate,
+                                            medicationType = draft.medicationType,
+                                        )
+                                        pop()
+                                    }
                                 } else {
+                                    // Future/inactive med — no conflict possible
                                     viewModel.insertMedication(
                                         name = draft.name,
                                         dosage = draft.dosage,
@@ -163,12 +195,52 @@ fun BioShotNavGraph(
                                         isInitialLoadingDose = draft.isInitialLoadingDose,
                                         inventoryCount = draft.inventoryCount,
                                         expirationDate = draft.expirationDate,
+                                        medicationType = draft.medicationType,
+                                        isActive = false,
                                     )
+                                    pop()
                                 }
-                                pop()
                             },
                             onNavigateBack = { pop() }
                         )
+
+                        if (showConflictDialog && pendingDraft != null && activeSameType != null) {
+                            AlertDialog(
+                                onDismissRequest = { showConflictDialog = false; pendingDraft = null },
+                                title = { Text("Replace Active Medication?") },
+                                text = {
+                                    Text("You already have an active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}). Adding this new medication will make it inactive. Continue?")
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        // Deactivate current active, then insert new
+                                        viewModel.deactivateMedication(activeSameType)
+                                        pendingDraft?.let { draft ->
+                                            viewModel.insertMedication(
+                                                name = draft.name,
+                                                dosage = draft.dosage,
+                                                frequency = draft.frequency,
+                                                customIntervalDays = draft.customIntervalDays,
+                                                deviceType = draft.deviceType,
+                                                notes = draft.notes,
+                                                isInitialLoadingDose = draft.isInitialLoadingDose,
+                                                inventoryCount = draft.inventoryCount,
+                                                expirationDate = draft.expirationDate,
+                                                medicationType = draft.medicationType,
+                                            )
+                                        }
+                                        showConflictDialog = false
+                                        pendingDraft = null
+                                        pop()
+                                    }) { Text("Replace") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showConflictDialog = false; pendingDraft = null }) {
+                                        Text("Cancel")
+                                    }
+                                }
+                            )
+                        }
                     }
                     entry<Screen.InjectionLog> {
                         InjectionLogScreen(

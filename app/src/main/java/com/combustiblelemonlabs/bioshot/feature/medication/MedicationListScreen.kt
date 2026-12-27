@@ -25,6 +25,8 @@ fun MedicationListScreen(
     onAddMedicationClick: () -> Unit,
     onEditMedication: (MedicationEntity) -> Unit,
     onDeleteMedication: (MedicationEntity) -> Unit,
+    onDeactivateMedication: (MedicationEntity) -> Unit,
+    onActivateMedication: (MedicationEntity) -> Unit,
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -121,7 +123,9 @@ fun MedicationListScreen(
                     MedicationCard(
                         medication = medication,
                         onEdit = { onEditMedication(medication) },
-                        onDelete = { medicationToDelete = medication }
+                        onDelete = { medicationToDelete = medication },
+                        onDeactivate = if (medication.isActive) { { onDeactivateMedication(medication) } } else null,
+                        onActivate = if (!medication.isActive) { { onActivateMedication(medication) } } else null
                     )
                 }
             }
@@ -133,12 +137,15 @@ fun MedicationListScreen(
 fun MedicationCard(
     medication: MedicationEntity,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onDeactivate: (() -> Unit)? = null,
+    onActivate: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (medication.isActive) MaterialTheme.colorScheme.surfaceContainerHigh 
+                             else MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
@@ -153,15 +160,47 @@ fun MedicationCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = medication.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = medication.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!medication.isActive) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = "Inactive",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (medication.isActive && onDeactivate != null) {
+                        IconButton(onClick = onDeactivate) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = "Deactivate Medication",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else if (!medication.isActive && onActivate != null) {
+                        IconButton(onClick = onActivate) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Activate Medication",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = onEdit) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
@@ -185,6 +224,7 @@ fun MedicationCard(
                 BadgeItem(label = "Dosage", value = medication.dosage)
                 BadgeItem(label = "Frequency", value = medication.getFormattedFrequency())
                 BadgeItem(label = "Device", value = medication.deviceType.name.replace("_", " "))
+                BadgeItem(label = "Type", value = medication.medicationType.uppercase())
             }
 
             if (!medication.notes.isNullOrBlank()) {
@@ -235,12 +275,16 @@ fun MedicationListScreenPreview() {
                     dosage = "40mg",
                     frequency = ScheduleType.BIWEEKLY,
                     deviceType = DeviceType.PEN,
-                    notes = "Take with food"
+                    notes = "Take with food",
+                    medicationType = "biologic",
+                    isActive = true
                 )
             ),
             onAddMedicationClick = {},
             onEditMedication = {},
             onDeleteMedication = {},
+            onDeactivateMedication = {},
+            onActivateMedication = {},
             onNavigateToSettings = {}
         )
     }

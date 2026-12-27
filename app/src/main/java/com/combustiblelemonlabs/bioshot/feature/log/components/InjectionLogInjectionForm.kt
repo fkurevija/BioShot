@@ -140,10 +140,11 @@ fun InjectionLogInjectionForm(
             }
         }
 
-        // Medication selector
-        if (medications.isNotEmpty()) {
+        // Medication selector — only show active medications
+        val activeMedications = medications.filter { it.isActive }
+        if (activeMedications.isNotEmpty()) {
             var expanded by remember { mutableStateOf(false) }
-            val selectedMed = medications.find { it.id == selectedMedicationId }
+            val selectedMed = activeMedications.find { it.id == selectedMedicationId }
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = { expanded = it }
@@ -163,7 +164,7 @@ fun InjectionLogInjectionForm(
                     expanded = expanded,
                     onDismissRequest = { expanded = false }
                 ) {
-                    medications.forEach { med ->
+                    activeMedications.forEach { med ->
                         DropdownMenuItem(
                             text = { Text(med.name) },
                             onClick = {

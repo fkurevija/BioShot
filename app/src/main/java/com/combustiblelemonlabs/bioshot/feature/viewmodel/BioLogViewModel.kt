@@ -242,6 +242,8 @@ class BioShotViewModel(
         isInitialLoadingDose: Boolean = false,
         inventoryCount: Int = 0,
         expirationDate: Long? = null,
+        medicationType: String = "biologic",
+        isActive: Boolean = true,
     ) {
         viewModelScope.launch {
             repositories.value?.medication?.insertMedication(
@@ -256,8 +258,29 @@ class BioShotViewModel(
                     loadingDoseAmount = dosage.takeIf { isInitialLoadingDose },
                     inventoryCount = inventoryCount,
                     expirationDate = expirationDate,
+                    medicationType = medicationType,
+                    isActive = isActive,
                 )
             )
+            invalidateReminders()
+        }
+    }
+
+    fun deactivateMedication(medication: MedicationEntity) {
+        viewModelScope.launch {
+            repositories.value?.medication?.updateMedication(medication.copy(isActive = false))
+            invalidateReminders()
+        }
+    }
+
+    fun activateMedication(medication: MedicationEntity) {
+        viewModelScope.launch {
+            val repos = repositories.value ?: return@launch
+            // Deactivate any other active medication of the same type
+            val meds = repos.medication.getAllMedications().first()
+            meds.filter { it.isActive && it.medicationType == medication.medicationType && it.id != medication.id }
+                .forEach { repos.medication.updateMedication(it.copy(isActive = false)) }
+            repos.medication.updateMedication(medication.copy(isActive = true))
             invalidateReminders()
         }
     }
