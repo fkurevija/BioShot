@@ -3,6 +3,8 @@ package com.combustiblelemonlabs.bioshot.core.database
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.combustiblelemonlabs.bioshot.core.model.DeviceType
+import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import org.robolectric.RobolectricTestRunner
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -218,6 +220,53 @@ class MigrationAndBackupRobolectricTest {
         assertNull(notFound)
     }
 
+    @Test
+    fun migration5To6AddsMedicationTypeAndIsActiveColumns() {
+        seedV5Database()
+        val db = BioShotDatabase.getDatabase(context)
+
+        // Force the connection open so the 5 -> 6 migration runs before inspecting the raw file.
+        val medication = runBlocking { db.medicationDao().getMedicationById(1L) }
+
+        val medicationColumns = columns("medications")
+        assertTrue(medicationColumns.contains("medicationType"))
+        assertTrue(medicationColumns.contains("isActive"))
+
+        // Pre-existing rows receive the migration defaults: biologic type, active.
+        assertEquals("biologic", medication?.medicationType)
+        assertEquals(true, medication?.isActive)
+
+        // Legacy data survives the migration untouched.
+        assertEquals("Humira", medication?.name)
+        assertEquals(21, medication?.customIntervalDays)
+        assertEquals(1, runBlocking { db.injectionLogDao().getAllInjectionLogsList() }.size)
+        assertEquals(1, runBlocking { db.symptomDao().getAllSymptomEntriesList() }.size)
+
+        // Room completed the migration lifecycle: version and identity hash advanced to v6.
+        assertEquals(6, schemaVersion())
+        assertEquals(V6_HASH, identityHash())
+
+        // The new columns are fully functional: type/active round trip and the isActive filter.
+        val inactiveId = runBlocking {
+            db.medicationDao().insertMedication(
+                MedicationEntity(
+                    name = "Ozempic",
+                    dosage = "0.5mg",
+                    frequency = ScheduleType.WEEKLY,
+                    deviceType = DeviceType.PEN,
+                    medicationType = "small_molecule",
+                    isActive = false
+                )
+            )
+        }
+        val inserted = runBlocking { db.medicationDao().getMedicationById(inactiveId) }
+        assertEquals("small_molecule", inserted?.medicationType)
+        assertEquals(false, inserted?.isActive)
+
+        val activeMedications = runBlocking { db.medicationDao().getActiveMedicationsList() }
+        assertEquals(listOf(1L), activeMedications.map { it.id })
+    }
+
     private fun seedV4Database() {
         val file = context.getDatabasePath(BackupCoordinator.DB_NAME)
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -259,6 +308,90 @@ class MigrationAndBackupRobolectricTest {
                         "VALUES (1, 1000, 5, 'Flare', '[\"flare\"]')"
             )
             db.execSQL("PRAGMA user_version = 4")
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * Seeds the exact v5 schema: the drugs table, the medications table with its drugId foreign
+     * key and idx_medications_drugId index exactly as migration4To5 leaves them, plus the v5
+     * identity hash from 5.json. After migration5To6 adds medicationType and isActive this must
+     * match the compiled v6 schema, otherwise Room's post-migration validation fails.
+     */
+    private fun seedV5Database() {
+        val file = context.getDatabasePath(BackupCoordinator.DB_NAME)
+        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            // drugs first: the medications foreign key references it.
+            db.execSQL(
+                "CREATE TABLE drugs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, genericName TEXT, manufacturer TEXT, " +
+                        "ndcCode TEXT, createdAt INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE medications (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, dosage TEXT NOT NULL, frequency TEXT NOT NULL, " +
+                        "customIntervalDays INTEGER NOT NULL DEFAULT 14, deviceType TEXT NOT NULL, " +
+                        "notes TEXT, createdAt INTEGER NOT NULL, " +
+                        "isInitialLoadingDose INTEGER NOT NULL DEFAULT 0, loadingDoseAmount TEXT, " +
+                        "inventoryCount INTEGER NOT NULL DEFAULT 0, expirationDate INTEGER, " +
+                        "drugId INTEGER, FOREIGN KEY (drugId) REFERENCES drugs(id) ON DELETE SET NULL)"
+            )
+            db.execSQL("CREATE INDEX idx_medications_drugId ON medications(drugId)")
+            db.execSQL(
+                "CREATE TABLE injection_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "medicationId INTEGER NOT NULL, timestamp INTEGER NOT NULL, site TEXT NOT NULL, " +
+                        "dosageGiven TEXT NOT NULL, lotNumber TEXT, notes TEXT, painLevel INTEGER, " +
+                        "sideEffects TEXT NOT NULL DEFAULT '[]')"
+            )
+            db.execSQL(
+                "CREATE TABLE symptom_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, severity INTEGER NOT NULL, symptomName TEXT NOT NULL, " +
+                        "notes TEXT, tags TEXT NOT NULL DEFAULT '[]')"
+            )
+            db.execSQL(
+                "CREATE TABLE weight_logs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'lbs', " +
+                        "bodyFatPercentage REAL, waistCm REAL, notes TEXT)"
+            )
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$V5_HASH')")
+            db.execSQL(
+                "INSERT INTO medications (id, name, dosage, frequency, deviceType, notes, createdAt, customIntervalDays) " +
+                        "VALUES (1, 'Humira', '40mg', 'WEEKLY', 'PEN', 'legacy', 1000, 21)"
+            )
+            db.execSQL(
+                "INSERT INTO injection_logs (id, medicationId, timestamp, site, dosageGiven, sideEffects) " +
+                        "VALUES (1, 1, 1000, 'ABDOMEN_LEFT', '40mg', '[\"nausea\"]')"
+            )
+            db.execSQL(
+                "INSERT INTO symptom_entries (id, timestamp, severity, symptomName, tags) " +
+                        "VALUES (1, 1000, 5, 'Flare', '[\"flare\"]')"
+            )
+            db.execSQL("PRAGMA user_version = 5")
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun schemaVersion(): Int {
+        val db = openReadonly()
+        return try {
+            db.rawQuery("PRAGMA user_version", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else -1
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun identityHash(): String? {
+        val db = openReadonly()
+        return try {
+            db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
         } finally {
             db.close()
         }
@@ -309,5 +442,7 @@ class MigrationAndBackupRobolectricTest {
         const val V2_HASH = "5596f5205fdda05f1e361ded6a038a9c"
         const val V3_HASH = "07a344d4ee48b1587877300b1241d223"
         const val V4_HASH = "4c908fe7395b2982eb754e93fb6e2036"
+        const val V5_HASH = "4eebba5b55849c835f775be7dd6b9ddb"
+        const val V6_HASH = "503521f307c95235e186a96c1dbd74cf"
     }
 }
