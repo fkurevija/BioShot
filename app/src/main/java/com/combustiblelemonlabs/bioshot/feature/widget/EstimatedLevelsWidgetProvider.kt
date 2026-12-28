@@ -29,24 +29,22 @@ class EstimatedLevelsWidgetProvider : AppWidgetProvider() {
         kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
             val activeCount = repository.getActiveMedicationCount()
             val totalCount = repository.getTotalMedicationCount()
-            withContext(Dispatchers.Main) {
-                val views = RemoteViews(context.packageName, R.layout.widget_estimated_levels)
-                if (totalCount == 0) {
-                    views.setTextViewText(R.id.widget_estimated_levels_status, "No medications")
-                    views.setTextViewText(R.id.widget_estimated_levels_detail, "Add a biologic or GLP-1")
-                } else {
-                    views.setTextViewText(
-                        R.id.widget_estimated_levels_status,
-                        "$activeCount of $totalCount active"
-                    )
-                    views.setTextViewText(
-                        R.id.widget_estimated_levels_detail,
-                        if (activeCount == 0) "All medications are historical"
-                        else "Tap to open BioShot"
-                    )
-                }
-                appWidgetManager.updateAppWidget(appWidgetIds, views)
+            val views = RemoteViews(context.packageName, R.layout.widget_estimated_levels)
+            if (totalCount == 0) {
+                views.setTextViewText(R.id.widget_estimated_levels_status, "No medications")
+                views.setTextViewText(R.id.widget_estimated_levels_detail, "Add a biologic or GLP-1")
+            } else {
+                views.setTextViewText(
+                    R.id.widget_estimated_levels_status,
+                    "$activeCount of $totalCount active"
+                )
+                views.setTextViewText(
+                    R.id.widget_estimated_levels_detail,
+                    if (activeCount == 0) "All medications are historical"
+                    else "Tap to open BioShot"
+                )
             }
+            appWidgetManager.updateAppWidget(appWidgetIds, views)
         }
     }
 

@@ -20,9 +20,6 @@ abstract class MedicationDao {
     @Query("SELECT * FROM medications WHERE isActive = 1 ORDER BY createdAt DESC")
     abstract suspend fun getActiveMedicationsList(): List<MedicationEntity>
 
-    @Query("SELECT * FROM medications WHERE isActive = 1 ORDER BY createdAt DESC")
-    abstract fun getActiveMedications(): Flow<List<MedicationEntity>>
-
     @Query("SELECT * FROM medications WHERE id = :medicationId")
     abstract suspend fun getMedicationById(medicationId: Long): MedicationEntity?
 

@@ -28,17 +28,15 @@ class NextShotWidgetProvider : AppWidgetProvider() {
         val repository = WidgetDataRepository(BioShotDatabase.getDatabase(context).medicationDao())
         kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
             val nextShot = repository.getNextShot()
-            withContext(Dispatchers.Main) {
-                val views = RemoteViews(context.packageName, R.layout.widget_next_shot)
-                if (nextShot == null) {
-                    views.setTextViewText(R.id.widget_next_shot_medication, "No active medications")
-                    views.setTextViewText(R.id.widget_next_shot_time, "Add a biologic or GLP-1")
-                } else {
-                    views.setTextViewText(R.id.widget_next_shot_medication, nextShot.name)
-                    views.setTextViewText(R.id.widget_next_shot_time, repository.formatNextDose(nextShot))
-                }
-                appWidgetManager.updateAppWidget(appWidgetIds, views)
+            val views = RemoteViews(context.packageName, R.layout.widget_next_shot)
+            if (nextShot == null) {
+                views.setTextViewText(R.id.widget_next_shot_medication, "No active medications")
+                views.setTextViewText(R.id.widget_next_shot_time, "Add a biologic or GLP-1")
+            } else {
+                views.setTextViewText(R.id.widget_next_shot_medication, nextShot.name)
+                views.setTextViewText(R.id.widget_next_shot_time, repository.formatNextDose(nextShot))
             }
+            appWidgetManager.updateAppWidget(appWidgetIds, views)
         }
     }
 

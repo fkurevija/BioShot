@@ -205,13 +205,13 @@ class BioShotViewModel(
     // Auto-select first ACTIVE medication when list loads and nothing is selected yet
     init {
         viewModelScope.launch {
-            medications.collect { meds ->
-                if (_selectedMedicationId.value == 0L) {
-                    val firstActive = meds.firstOrNull { it.isActive }
-                    if (firstActive != null) {
-                        _selectedMedicationId.value = firstActive.id
-                    }
-                }
+            // Wait for a list with at least one active medication, then select it.
+            // Using first {} instead of collect {} stops the collector after selection,
+            // allowing the medications flow to go cold when no UI is observing it.
+            val meds = medications.first { list -> list.any { it.isActive } }
+            if (_selectedMedicationId.value == 0L) {
+                val firstActive = meds.first { it.isActive }
+                _selectedMedicationId.value = firstActive.id
             }
         }
     }
