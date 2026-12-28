@@ -105,8 +105,8 @@ object BackupCoordinator {
         val root = this@BackupCoordinator.json.parseToJsonElement(json).jsonObject
         val version = root["schemaVersion"]?.jsonPrimitive?.int
             ?: throw IllegalArgumentException("Backup has no schemaVersion")
-        require(version == SCHEMA_VERSION) {
-            "Unsupported backup schemaVersion $version; expected $SCHEMA_VERSION"
+        require(version <= SCHEMA_VERSION) {
+            "Backup schemaVersion $version is newer than app version $SCHEMA_VERSION; please update the app"
         }
         val tables = root["tables"]?.jsonObject
             ?: throw IllegalArgumentException("Backup has no tables object")

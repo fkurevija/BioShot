@@ -85,15 +85,25 @@ class BackupCoordinatorRobolectricTest {
     }
 
     @Test
-    fun `wrong schema version is rejected without touching existing rows`() = runTest {
+    fun `newer schema version is rejected without touching existing rows`() = runTest {
         database.medicationDao().insertMedication(medication())
-        val backup = """{"schemaVersion":3,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+        val backup = """{"schemaVersion":99,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
 
         val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.OVERWRITE)
 
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("Unsupported backup schemaVersion 3") == true)
+        assertTrue(result.exceptionOrNull()?.message?.contains("newer than app version") == true)
         assertEquals(1, database.medicationDao().getAllMedicationsList().size)
+    }
+
+    @Test
+    fun `older schema version is accepted`() = runTest {
+        database.medicationDao().insertMedication(medication())
+        val backup = """{"schemaVersion":5,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+
+        val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.OVERWRITE)
+
+        assertTrue(result.isSuccess)
     }
 
     @Test
