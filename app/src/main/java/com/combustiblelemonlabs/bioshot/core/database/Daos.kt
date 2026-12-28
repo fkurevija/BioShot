@@ -17,6 +17,9 @@ abstract class MedicationDao {
     @Query("SELECT * FROM medications ORDER BY createdAt DESC")
     abstract suspend fun getAllMedicationsList(): List<MedicationEntity>
 
+    @Query("SELECT * FROM medications WHERE isActive = 1 ORDER BY createdAt DESC")
+    abstract suspend fun getActiveMedicationsList(): List<MedicationEntity>
+
     @Query("SELECT * FROM medications WHERE id = :medicationId")
     abstract suspend fun getMedicationById(medicationId: Long): MedicationEntity?
 
@@ -40,6 +43,45 @@ abstract class MedicationDao {
     open suspend fun deleteMedication(medication: MedicationEntity) {
         deleteInjectionLogsForMedication(medication.id)
         deleteMedicationRow(medication)
+    }
+
+    @Query("UPDATE medications SET isActive = 0 WHERE isActive = 1 AND medicationType = :medicationType AND id != :medicationId")
+    abstract suspend fun deactivateOtherActiveOfSameType(medicationType: String, medicationId: Long)
+
+    @Query("UPDATE medications SET isActive = 0 WHERE id = :medicationId")
+    abstract suspend fun deactivateMedicationRow(medicationId: Long)
+
+    /**
+     * Deactivates every other active medication of the same type and activates [medication]
+     * in a single SQLite transaction. The two writes commit together, so a crash between
+     * them can never leave the medication type with zero active medications.
+     */
+    @Transaction
+    open suspend fun activateMedicationExclusively(medication: MedicationEntity) {
+        deactivateOtherActiveOfSameType(medication.medicationType, medication.id)
+        updateMedication(medication.copy(isActive = true))
+    }
+
+    /**
+     * Deactivates [deactivated] and writes [replacement] — inserted when [insertReplacement]
+     * is true, updated in place otherwise — in a single SQLite transaction. Backs the
+     * conflict dialog's Replace action so the old and new medications can never be left
+     * in a half-applied state with zero active medications of the type.
+     */
+    @Transaction
+    open suspend fun replaceActiveMedication(
+        deactivated: MedicationEntity,
+        replacement: MedicationEntity,
+        insertReplacement: Boolean,
+    ) {
+        // Targeted UPDATE on isActive only: the deactivated entity may be a stale
+        // snapshot, and rewriting every column could clobber concurrent edits.
+        deactivateMedicationRow(deactivated.id)
+        if (insertReplacement) {
+            insertMedication(replacement)
+        } else {
+            updateMedication(replacement)
+        }
     }
 }
 

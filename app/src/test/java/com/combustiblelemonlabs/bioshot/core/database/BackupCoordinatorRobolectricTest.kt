@@ -46,7 +46,7 @@ class BackupCoordinatorRobolectricTest {
         settings.setForceDark(true)
         val json = BackupCoordinator.exportJson(context)
 
-        assertTrue(json.contains("\"schemaVersion\":5"))
+        assertTrue(json.contains("\"schemaVersion\":6"))
         assertTrue(json.contains("\"timestamp\""))
         assertTrue(json.contains("\"medications\""))
         assertTrue(json.contains("\"injection_logs\""))
@@ -85,15 +85,25 @@ class BackupCoordinatorRobolectricTest {
     }
 
     @Test
-    fun `wrong schema version is rejected without touching existing rows`() = runTest {
+    fun `newer schema version is rejected without touching existing rows`() = runTest {
         database.medicationDao().insertMedication(medication())
-        val backup = """{"schemaVersion":3,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+        val backup = """{"schemaVersion":99,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
 
         val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.OVERWRITE)
 
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("Unsupported backup schemaVersion 3") == true)
+        assertTrue(result.exceptionOrNull()?.message?.contains("newer than app version") == true)
         assertEquals(1, database.medicationDao().getAllMedicationsList().size)
+    }
+
+    @Test
+    fun `older schema version is accepted`() = runTest {
+        database.medicationDao().insertMedication(medication())
+        val backup = """{"schemaVersion":5,"tables":{"medications":[],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+
+        val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.OVERWRITE)
+
+        assertTrue(result.isSuccess)
     }
 
     @Test
@@ -107,7 +117,7 @@ class BackupCoordinatorRobolectricTest {
     @Test
     fun `merge import keeps existing rows and assigns new ids`() = runTest {
         database.medicationDao().insertMedication(medication())
-        val backup = """{"schemaVersion":5,"tables":{"medications":[{"id":42,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+        val backup = """{"schemaVersion":6,"tables":{"medications":[{"id":42,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
 
         val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.MERGE)
 
@@ -121,7 +131,7 @@ class BackupCoordinatorRobolectricTest {
     @Test
     fun `skip import does not overwrite a row with the same id`() = runTest {
         database.medicationDao().insertMedication(medication())
-        val backup = """{"schemaVersion":5,"tables":{"medications":[{"id":42,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
+        val backup = """{"schemaVersion":6,"tables":{"medications":[{"id":42,"name":"Imported","dosage":"5mg","frequency":"DAILY","deviceType":"PEN","createdAt":2000}],"injection_logs":[],"symptom_entries":[],"weight_logs":[]}}"""
 
         val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.SKIP)
 
@@ -133,7 +143,7 @@ class BackupCoordinatorRobolectricTest {
 
     @Test
     fun `a malformed row aborts the import before any write`() = runTest {
-        val backup = """{"schemaVersion":5,"tables":{"medications":[{"id":1,"name":"A","dosage":"x","frequency":"WEEKLY","deviceType":"PEN"}],"injection_logs":[{"id":1}],"symptom_entries":[],"weight_logs":[]}}"""
+        val backup = """{"schemaVersion":6,"tables":{"medications":[{"id":1,"name":"A","dosage":"x","frequency":"WEEKLY","deviceType":"PEN"}],"injection_logs":[{"id":1}],"symptom_entries":[],"weight_logs":[]}}"""
 
         val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.OVERWRITE)
 
@@ -150,7 +160,7 @@ class BackupCoordinatorRobolectricTest {
         assertTrue(file.exists())
         assertTrue(file.name.startsWith("bioshot_backup_"))
         assertTrue(file.name.endsWith(".json"))
-        assertTrue(file.readText().contains("\"schemaVersion\":5"))
+        assertTrue(file.readText().contains("\"schemaVersion\":6"))
     }
 
     @Test

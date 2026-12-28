@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">BioShot</string>
+    <string name="widget_estimated_levels_title">Estimated Levels</string>
+    <string name="widget_estimated_levels_description">Shows estimated medication level status based on active medications</string>
+    <string name="widget_next_shot_title">Next Shot</string>
+    <string name="widget_next_shot_description">Shows countdown to next scheduled injection</string>
 </resources>

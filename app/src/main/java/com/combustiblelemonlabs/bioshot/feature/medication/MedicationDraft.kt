@@ -16,6 +16,8 @@ data class MedicationDraft(
     val loadingIntervalsDays: List<Int>? = null,
     val inventoryCount: Int = 0,
     val expirationDate: Long? = null,
+    val medicationType: String = "biologic",
+    val isActive: Boolean = true,
 ) {
     fun toEntity(id: Long = 0L, createdAt: Long = System.currentTimeMillis()): MedicationEntity = MedicationEntity(
         id = id,
@@ -30,5 +32,7 @@ data class MedicationDraft(
         loadingDoseAmount = dosage.takeIf { isInitialLoadingDose && !loadingIntervalsDays.isNullOrEmpty() },
         inventoryCount = inventoryCount.coerceAtLeast(0),
         expirationDate = expirationDate,
+        medicationType = medicationType,
+        isActive = isActive,
     )
 }

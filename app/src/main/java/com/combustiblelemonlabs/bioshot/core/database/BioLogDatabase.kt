@@ -57,7 +57,7 @@ abstract class BioShotDatabase : RoomDatabase() {
                     BioShotDatabase::class.java,
                     dbName
                 )
-                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5)
+                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
                     .build()
             } catch (e: Exception) {
                 // Never delete the database here: a failed migration must leave user data in place
@@ -146,7 +146,14 @@ abstract class BioShotDatabase : RoomDatabase() {
             }
         }
 
-        private val migration4To5 = object : Migration(4, DatabaseSchema.VERSION) {
+        private val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
+                db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        private val migration4To5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // SQLite cannot add a foreign key via ALTER TABLE, so rebuild medications with the
                 // drugId column and its FK to drugs. Existing rows carry over with drugId = null.

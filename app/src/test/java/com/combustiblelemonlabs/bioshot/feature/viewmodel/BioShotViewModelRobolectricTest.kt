@@ -149,6 +149,67 @@ class BioShotViewModelRobolectricTest {
     }
 
     @Test
+    fun `replaceActiveMedication deactivates the old med and inserts the replacement atomically`() = runBlocking {
+        val viewModel = viewModel()
+        val collector = launch { viewModel.medications.collect { } }
+        try {
+            viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
+            val old = waitFor(viewModel.medications) { it.size == 1 }.single()
+
+            val replacement = MedicationEntity(
+                name = "Enbrel",
+                dosage = "25mg",
+                frequency = ScheduleType.WEEKLY,
+                deviceType = DeviceType.PEN,
+                medicationType = "biologic",
+                isActive = true,
+            )
+            viewModel.replaceActiveMedication(old, replacement, insertReplacement = true)
+
+            val result = waitFor(viewModel.medications) { meds ->
+                meds.size == 2 &&
+                    meds.single { it.name == "Humira" }.isActive.not() &&
+                    meds.single { it.name == "Enbrel" }.isActive
+            }
+            assertEquals(2, result.size)
+            assertEquals(1, result.count { it.isActive })
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun `replaceActiveMedication updates the edited med in place without inserting a duplicate`() = runBlocking {
+        val viewModel = viewModel()
+        val collector = launch { viewModel.medications.collect { } }
+        try {
+            viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
+            val humira = waitFor(viewModel.medications) { it.size == 1 }.single()
+            viewModel.insertMedication("Ozempic", "0.5mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "small_molecule")
+            val ozempic = waitFor(viewModel.medications) { it.size == 2 }.first { it.name == "Ozempic" }
+
+            // Editing Ozempic's type to biologic collides with the active Humira: the
+            // Replace action deactivates Humira and updates Ozempic in place (no insert).
+            viewModel.replaceActiveMedication(
+                deactivated = humira,
+                replacement = ozempic.copy(medicationType = "biologic"),
+                insertReplacement = false,
+            )
+
+            val result = waitFor(viewModel.medications) { meds ->
+                meds.size == 2 &&
+                    meds.single { it.name == "Humira" }.isActive.not() &&
+                    meds.single { it.name == "Ozempic" }.medicationType == "biologic" &&
+                    meds.single { it.name == "Ozempic" }.isActive
+            }
+            assertEquals(2, result.size)
+            assertEquals(ozempic.id, result.single { it.name == "Ozempic" }.id)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
     fun `pain level below zero is clamped and negative reminder state still logs the injection`() = runBlocking {
         val viewModel = viewModel()
         val medicationCollector = launch { viewModel.medications.collect { } }

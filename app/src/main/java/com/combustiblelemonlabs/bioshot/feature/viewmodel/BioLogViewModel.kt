@@ -195,13 +195,23 @@ class BioShotViewModel(
         .flatMapLatest { it?.medication?.getAllMedications() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Auto-select first medication when list loads and nothing is selected yet
+    private val _selectedMedicationId = MutableStateFlow(0L)
+    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
+
+    fun setSelectedMedicationId(id: Long) {
+        _selectedMedicationId.value = id
+    }
+
+    // Auto-select first ACTIVE medication when list loads and nothing is selected yet
     init {
         viewModelScope.launch {
-            medications.collect { meds ->
-                if (_selectedMedicationId.value == 0L && meds.isNotEmpty()) {
-                    _selectedMedicationId.value = meds.first().id
-                }
+            // Wait for a list with at least one active medication, then select it.
+            // Using first {} instead of collect {} stops the collector after selection,
+            // allowing the medications flow to go cold when no UI is observing it.
+            val meds = medications.first { list -> list.any { it.isActive } }
+            if (_selectedMedicationId.value == 0L) {
+                val firstActive = meds.first { it.isActive }
+                _selectedMedicationId.value = firstActive.id
             }
         }
     }
@@ -209,13 +219,6 @@ class BioShotViewModel(
     val injectionLogs: StateFlow<List<InjectionLogEntity>> = repositories
         .flatMapLatest { it?.injectionLog?.getAllInjectionLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val _selectedMedicationId = MutableStateFlow(0L)
-    val selectedMedicationId: StateFlow<Long> = _selectedMedicationId.asStateFlow()
-
-    fun setSelectedMedicationId(id: Long) {
-        _selectedMedicationId.value = id
-    }
 
     val filteredInjectionLogs: StateFlow<List<InjectionLogEntity>> = injectionLogs.combine(selectedMedicationId) { logs, selectedId ->
         if (selectedId == 0L) logs else logs.filter { it.medicationId == selectedId }
@@ -242,6 +245,8 @@ class BioShotViewModel(
         isInitialLoadingDose: Boolean = false,
         inventoryCount: Int = 0,
         expirationDate: Long? = null,
+        medicationType: String = "biologic",
+        isActive: Boolean = true,
     ) {
         viewModelScope.launch {
             repositories.value?.medication?.insertMedication(
@@ -256,8 +261,47 @@ class BioShotViewModel(
                     loadingDoseAmount = dosage.takeIf { isInitialLoadingDose },
                     inventoryCount = inventoryCount,
                     expirationDate = expirationDate,
+                    medicationType = medicationType,
+                    isActive = isActive,
                 )
             )
+            invalidateReminders()
+        }
+    }
+
+    fun deactivateMedication(medication: MedicationEntity) {
+        viewModelScope.launch {
+            repositories.value?.medication?.updateMedication(medication.copy(isActive = false))
+            invalidateReminders()
+        }
+    }
+
+    fun activateMedication(medication: MedicationEntity) {
+        viewModelScope.launch {
+            val repos = repositories.value ?: return@launch
+            // Deactivating the other active medications of the same type and activating
+            // this one commit in a single SQLite transaction, so a crash mid-sequence
+            // can never leave zero active medications of the type.
+            repos.medication.activateMedicationExclusively(medication)
+            invalidateReminders()
+        }
+    }
+
+    /**
+     * Replaces [deactivated] with [replacement] atomically: the deactivation and the
+     * insert (when [insertReplacement] is true) or in-place update commit together in
+     * a single SQLite transaction. Backs the conflict dialog's Replace action, so a
+     * crash between the two writes can never leave the medication type without its
+     * active medication.
+     */
+    fun replaceActiveMedication(
+        deactivated: MedicationEntity,
+        replacement: MedicationEntity,
+        insertReplacement: Boolean,
+    ) {
+        viewModelScope.launch {
+            val repos = repositories.value ?: return@launch
+            repos.medication.replaceActiveMedication(deactivated, replacement, insertReplacement)
             invalidateReminders()
         }
     }

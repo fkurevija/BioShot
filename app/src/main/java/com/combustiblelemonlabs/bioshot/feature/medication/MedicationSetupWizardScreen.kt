@@ -93,6 +93,7 @@ fun MedicationSetupWizardScreen(
     var freqExpanded by remember { mutableStateOf(false) }
     var unitExpanded by remember { mutableStateOf(false) }
     var deviceExpanded by remember { mutableStateOf(false) }
+    var medicationType by rememberSaveable { mutableStateOf(initialMedication?.medicationType ?: "biologic") }
 
     val finalScheduleType = selectedPreset.scheduleType
     val parsedCustomDays = if (finalScheduleType == ScheduleType.CUSTOM) {
@@ -136,13 +137,15 @@ fun MedicationSetupWizardScreen(
                     loadingIntervalsDays = loadingIntervals,
                     inventoryCount = parsedInventory,
                     expirationDate = parsedExpiration,
+                    medicationType = medicationType,
                 )
             )
         }
     }
 
-    val applyPresetAction: (BiologicPreset) -> Unit = { (presetName, defaultDosage, scheduleType, defaultDays) ->
+    val applyPresetAction: (BiologicPreset, String) -> Unit = { (presetName, defaultDosage, scheduleType, defaultDays), type ->
         name = presetName
+        medicationType = type
         if (dosage.isBlank()) dosage = defaultDosage
         selectedPreset = when (scheduleType) {
             ScheduleType.DAILY -> FrequencyPreset.DAILY
@@ -243,10 +246,10 @@ fun MedicationSetupWizardScreen(
             )
 
             // Quick-select biologic presets
-            PresetChipsSection("Quick Select Biologic", BIOLOGIC_PRESETS, name, applyPresetAction)
+            PresetChipsSection("Quick Select Biologic", BIOLOGIC_PRESETS, name, applyPresetAction, "biologic")
 
             // Quick-select GLP-1 peptide presets
-            PresetChipsSection("Quick Select GLP-1 Peptide", GLP1_PRESETS, name, applyPresetAction)
+            PresetChipsSection("Quick Select GLP-1 Peptide", GLP1_PRESETS, name, applyPresetAction, "glp1")
 
             OutlinedTextField(
                 value = name,
@@ -469,7 +472,8 @@ fun PresetChipsSection(
     title: String,
     presets: List<BiologicPreset>,
     selectedName: String,
-    onPresetSelected: (BiologicPreset) -> Unit
+    onPresetSelected: (BiologicPreset, String) -> Unit,
+    medicationType: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -487,7 +491,7 @@ fun PresetChipsSection(
                 val isSelected = selectedName == preset.name
                 FilterChip(
                     selected = isSelected,
-                    onClick = { onPresetSelected(preset) },
+                    onClick = { onPresetSelected(preset, medicationType) },
                     label = { Text(preset.name) }
                 )
             }
