@@ -209,7 +209,7 @@ fun BioShotNavGraph(
                                 onDismissRequest = { showConflictDialog = false; pendingDraft = null },
                                 title = { Text("Replace Active Medication?") },
                                 text = {
-                                    Text("You already have an active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}). Adding this new medication will make it inactive. Continue?")
+                                    Text("Your active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}) will be deactivated when you add this new medication. Continue?")
                                 },
                                 confirmButton = {
                                     TextButton(onClick = {

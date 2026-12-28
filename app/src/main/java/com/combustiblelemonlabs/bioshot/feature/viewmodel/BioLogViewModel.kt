@@ -202,12 +202,15 @@ class BioShotViewModel(
         _selectedMedicationId.value = id
     }
 
-    // Auto-select first medication when list loads and nothing is selected yet
+    // Auto-select first ACTIVE medication when list loads and nothing is selected yet
     init {
         viewModelScope.launch {
             medications.collect { meds ->
-                if (_selectedMedicationId.value == 0L && meds.isNotEmpty()) {
-                    _selectedMedicationId.value = meds.first().id
+                if (_selectedMedicationId.value == 0L) {
+                    val firstActive = meds.firstOrNull { it.isActive }
+                    if (firstActive != null) {
+                        _selectedMedicationId.value = firstActive.id
+                    }
                 }
             }
         }
