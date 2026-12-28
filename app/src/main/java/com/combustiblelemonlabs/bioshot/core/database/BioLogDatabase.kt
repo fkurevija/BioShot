@@ -57,7 +57,7 @@ abstract class BioShotDatabase : RoomDatabase() {
                     BioShotDatabase::class.java,
                     dbName
                 )
-                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
+                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7)
                     .build()
             } catch (e: Exception) {
                 // Never delete the database here: a failed migration must leave user data in place
@@ -147,11 +147,37 @@ abstract class BioShotDatabase : RoomDatabase() {
         }
 
         private val migration5To6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
-                db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
-            }
-        }
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
+                        db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
+                    }
+                }
+
+                private val migration6To7 = object : Migration(6, 7) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        // Add AdministrationKind and infusion fields to injection_logs
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN kind TEXT NOT NULL DEFAULT 'SC_INJECTION'")
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionStartedAt INTEGER")
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionEndedAt INTEGER")
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN premedication TEXT")
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN reactionSeverity INTEGER")
+                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN facility TEXT")
+
+                        // Add SymptomKind, instrument, and conditionTag to symptom_entries
+                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'SYMPTOM'")
+                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN instrument TEXT")
+                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN conditionTag TEXT")
+
+                        // Add conditionTag to medications
+                        db.execSQL("ALTER TABLE medications ADD COLUMN conditionTag TEXT")
+
+                        // Add PK parameters to drugs table
+                        db.execSQL("ALTER TABLE drugs ADD COLUMN halfLifeHours REAL")
+                        db.execSQL("ALTER TABLE drugs ADD COLUMN bioavailability REAL")
+                        db.execSQL("ALTER TABLE drugs ADD COLUMN pkSourceNote TEXT")
+                        db.execSQL("ALTER TABLE drugs ADD COLUMN route TEXT")
+                    }
+                }
 
         private val migration4To5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {

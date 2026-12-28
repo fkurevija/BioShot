@@ -46,7 +46,7 @@ class BackupCoordinatorRobolectricTest {
         settings.setForceDark(true)
         val json = BackupCoordinator.exportJson(context)
 
-        assertTrue(json.contains("\"schemaVersion\":6"))
+        assertTrue(json.contains("\"schemaVersion\":7"))
         assertTrue(json.contains("\"timestamp\""))
         assertTrue(json.contains("\"medications\""))
         assertTrue(json.contains("\"injection_logs\""))
@@ -160,7 +160,7 @@ class BackupCoordinatorRobolectricTest {
         assertTrue(file.exists())
         assertTrue(file.name.startsWith("bioshot_backup_"))
         assertTrue(file.name.endsWith(".json"))
-        assertTrue(file.readText().contains("\"schemaVersion\":6"))
+        assertTrue(file.readText().contains("\"schemaVersion\":7"))
     }
 
     @Test
