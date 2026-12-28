@@ -16,6 +16,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.feature.chart.PkChartScreen
 import com.combustiblelemonlabs.bioshot.feature.dashboard.DashboardScreen
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogScreen
@@ -138,33 +139,57 @@ fun BioShotNavGraph(
                     entry<Screen.MedicationSetupWizard> { key ->
                         val initialMedication = medications.firstOrNull { it.id == key.medicationId }
                         var pendingDraft by remember { mutableStateOf<MedicationDraft?>(null) }
+                        // Id of the med being edited while a type-conflict dialog awaits confirmation.
+                        var pendingEditId by remember { mutableStateOf<Long?>(null) }
                         var showConflictDialog by remember { mutableStateOf(false) }
-                        val activeSameType = medications.firstOrNull { it.isActive && it.medicationType == pendingDraft?.medicationType }
+                        val activeSameType = medications.firstOrNull {
+                            it.isActive &&
+                                it.medicationType == pendingDraft?.medicationType &&
+                                it.id != pendingEditId
+                        }
+
+                        fun applyDraftTo(entity: MedicationEntity, draft: MedicationDraft): MedicationEntity = entity.copy(
+                            name = draft.name,
+                            dosage = draft.dosage,
+                            frequency = draft.frequency,
+                            customIntervalDays = draft.customIntervalDays,
+                            deviceType = draft.deviceType,
+                            notes = draft.notes,
+                            isInitialLoadingDose = draft.isInitialLoadingDose,
+                            loadingDoseAmount = draft.dosage.takeIf { draft.isInitialLoadingDose },
+                            inventoryCount = draft.inventoryCount,
+                            expirationDate = draft.expirationDate,
+                            medicationType = draft.medicationType,
+                        )
 
                         MedicationSetupWizardScreen(
                             initialMedication = initialMedication,
                             onSaveMedication = { draft ->
                                 if (initialMedication != null) {
-                                    // Editing existing — just update
-                                    viewModel.updateMedication(
-                                        initialMedication.copy(
-                                            name = draft.name,
-                                            dosage = draft.dosage,
-                                            frequency = draft.frequency,
-                                            customIntervalDays = draft.customIntervalDays,
-                                            deviceType = draft.deviceType,
-                                            notes = draft.notes,
-                                            isInitialLoadingDose = draft.isInitialLoadingDose,
-                                            loadingDoseAmount = draft.dosage.takeIf { draft.isInitialLoadingDose },
-                                            inventoryCount = draft.inventoryCount,
-                                            expirationDate = draft.expirationDate,
-                                            medicationType = draft.medicationType,
-                                        )
-                                    )
-                                    pop()
+                                    // Editing existing — a type change on an active med can collide
+                                    // with another active med of the new type, so check first.
+                                    val typeChanged = draft.medicationType != initialMedication.medicationType
+                                    val editConflict = if (initialMedication.isActive && typeChanged) {
+                                        medications.firstOrNull {
+                                            it.isActive &&
+                                                it.medicationType == draft.medicationType &&
+                                                it.id != initialMedication.id
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    if (editConflict != null) {
+                                        pendingDraft = draft
+                                        pendingEditId = initialMedication.id
+                                        showConflictDialog = true
+                                    } else {
+                                        viewModel.updateMedication(applyDraftTo(initialMedication, draft))
+                                        pop()
+                                    }
                                 } else if (draft.isActive) {
                                     // New active med — check for conflict
                                     pendingDraft = draft
+                                    pendingEditId = null
                                     val existing = medications.firstOrNull { it.isActive && it.medicationType == draft.medicationType }
                                     if (existing != null) {
                                         showConflictDialog = true
@@ -205,37 +230,48 @@ fun BioShotNavGraph(
                         )
 
                         if (showConflictDialog && pendingDraft != null && activeSameType != null) {
+                            val isEdit = pendingEditId != null
                             AlertDialog(
-                                onDismissRequest = { showConflictDialog = false; pendingDraft = null },
+                                onDismissRequest = { showConflictDialog = false; pendingDraft = null; pendingEditId = null },
                                 title = { Text("Replace Active Medication?") },
                                 text = {
-                                    Text("Your active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}) will be deactivated when you add this new medication. Continue?")
+                                    if (isEdit) {
+                                        Text("Your active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}) will be deactivated when you save this edit. Continue?")
+                                    } else {
+                                        Text("Your active ${activeSameType.medicationType.uppercase()} medication (${activeSameType.name}) will be deactivated when you add this new medication. Continue?")
+                                    }
                                 },
                                 confirmButton = {
                                     TextButton(onClick = {
-                                        // Deactivate current active, then insert new
-                                        viewModel.deactivateMedication(activeSameType)
+                                        // Deactivating the conflicting active med and writing the
+                                        // replacement commit together in a single SQLite
+                                        // transaction, so a crash between the two can never leave
+                                        // zero active medications of the type.
+                                        val editId = pendingEditId
                                         pendingDraft?.let { draft ->
-                                            viewModel.insertMedication(
-                                                name = draft.name,
-                                                dosage = draft.dosage,
-                                                frequency = draft.frequency,
-                                                customIntervalDays = draft.customIntervalDays,
-                                                deviceType = draft.deviceType,
-                                                notes = draft.notes,
-                                                isInitialLoadingDose = draft.isInitialLoadingDose,
-                                                inventoryCount = draft.inventoryCount,
-                                                expirationDate = draft.expirationDate,
-                                                medicationType = draft.medicationType,
-                                            )
+                                            if (editId != null && initialMedication != null) {
+                                                // Save the edit in place, keeping the med's id.
+                                                viewModel.replaceActiveMedication(
+                                                    deactivated = activeSameType,
+                                                    replacement = applyDraftTo(initialMedication, draft),
+                                                    insertReplacement = false,
+                                                )
+                                            } else {
+                                                viewModel.replaceActiveMedication(
+                                                    deactivated = activeSameType,
+                                                    replacement = draft.toEntity(),
+                                                    insertReplacement = true,
+                                                )
+                                            }
                                         }
                                         showConflictDialog = false
                                         pendingDraft = null
+                                        pendingEditId = null
                                         pop()
                                     }) { Text("Replace") }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { showConflictDialog = false; pendingDraft = null }) {
+                                    TextButton(onClick = { showConflictDialog = false; pendingDraft = null; pendingEditId = null }) {
                                         Text("Cancel")
                                     }
                                 }

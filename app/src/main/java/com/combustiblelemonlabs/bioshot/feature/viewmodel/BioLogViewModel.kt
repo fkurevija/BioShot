@@ -279,11 +279,29 @@ class BioShotViewModel(
     fun activateMedication(medication: MedicationEntity) {
         viewModelScope.launch {
             val repos = repositories.value ?: return@launch
-            // Deactivate any other active medication of the same type
-            val meds = repos.medication.getAllMedications().first()
-            meds.filter { it.isActive && it.medicationType == medication.medicationType && it.id != medication.id }
-                .forEach { repos.medication.updateMedication(it.copy(isActive = false)) }
-            repos.medication.updateMedication(medication.copy(isActive = true))
+            // Deactivating the other active medications of the same type and activating
+            // this one commit in a single SQLite transaction, so a crash mid-sequence
+            // can never leave zero active medications of the type.
+            repos.medication.activateMedicationExclusively(medication)
+            invalidateReminders()
+        }
+    }
+
+    /**
+     * Replaces [deactivated] with [replacement] atomically: the deactivation and the
+     * insert (when [insertReplacement] is true) or in-place update commit together in
+     * a single SQLite transaction. Backs the conflict dialog's Replace action, so a
+     * crash between the two writes can never leave the medication type without its
+     * active medication.
+     */
+    fun replaceActiveMedication(
+        deactivated: MedicationEntity,
+        replacement: MedicationEntity,
+        insertReplacement: Boolean,
+    ) {
+        viewModelScope.launch {
+            val repos = repositories.value ?: return@launch
+            repos.medication.replaceActiveMedication(deactivated, replacement, insertReplacement)
             invalidateReminders()
         }
     }
