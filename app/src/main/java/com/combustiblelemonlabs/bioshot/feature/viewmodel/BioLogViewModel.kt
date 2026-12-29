@@ -28,6 +28,7 @@ import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderSc
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogDraft
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -423,6 +424,85 @@ class BioShotViewModel(
     fun deleteWeightLog(log: WeightLogEntity) {
         viewModelScope.launch {
             repositories.value?.weight?.deleteWeightLog(log)
+            invalidateReminders()
+        }
+    }
+
+    /**
+     * Debug-only demo seeder (Settings → debug section). Appends one clearly-labeled demo
+     * biologic medication, six injection logs whose intervals shorten from 56 toward 50 days
+     * (lands the interval-drift card in RUNNING_SHORT), and weight logs linked to the three
+     * most recent injections — so the dashboard cards render meaningful data immediately.
+     *
+     * Strictly additive: existing rows are never wiped or modified. Goes through the
+     * repositories/DAOs (no raw SQL) so enum/FK storage and generated row ids are handled
+     * by Room; the insert methods return the generated row Longs used to link child rows.
+     */
+    fun loadDemoData() {
+        viewModelScope.launch {
+            val repos = repositories.value ?: return@launch
+            val now = System.currentTimeMillis()
+            val dayMs = TimeUnit.DAYS.toMillis(1)
+
+            val medicationId = repos.medication.insertMedication(
+                MedicationEntity(
+                    name = "Humira (demo)",
+                    dosage = "40mg",
+                    frequency = ScheduleType.CUSTOM,
+                    customIntervalDays = 56,
+                    deviceType = DeviceType.PEN,
+                    notes = "Demo medication seeded for dashboard preview.",
+                    medicationType = "biologic",
+                    isActive = true,
+                )
+            )
+
+            // Six logs, oldest → newest. Consecutive gaps (days): 56, 56, 54, 52, 50 —
+            // a mild shortening trend (average 53.6 vs prescribed 56 → RUNNING_SHORT).
+            // The newest log sits ~12 days ago so the hero countdown and
+            // interval-progress have a live, partially-elapsed interval to render.
+            val daysAgo = longArrayOf(280, 224, 168, 114, 62, 12)
+            val sites = listOf(
+                InjectionSite.ABDOMEN_LEFT,
+                InjectionSite.ABDOMEN_RIGHT,
+                InjectionSite.THIGH_LEFT,
+                InjectionSite.THIGH_RIGHT,
+                InjectionSite.ARM_LEFT,
+                InjectionSite.BUTTOCK_LEFT,
+            )
+            val injectionIds = daysAgo.mapIndexed { index, days ->
+                repos.injectionLog.insertInjectionLog(
+                    InjectionLogEntity(
+                        medicationId = medicationId,
+                        timestamp = now - days * dayMs,
+                        site = sites[index],
+                        dosageGiven = "40mg",
+                        notes = "Demo injection log.",
+                        painLevel = 2,
+                        sideEffects = emptyList(),
+                    )
+                )
+            }
+
+            // Weight logs linked to the three most recent injections (FK injectionLogId),
+            // each timestamped the day after its injection, so the weight tracker and
+            // weight-by-dose-step views have data tied to real dose events.
+            val demoWeights = listOf(183.2 to 21.4, 182.6 to 21.1, 181.9 to 20.8)
+            injectionIds.takeLast(demoWeights.size).forEachIndexed { offset, logId ->
+                val (weight, bodyFat) = demoWeights[offset]
+                val logTimestamp = repos.injectionLog.getInjectionLogById(logId)?.timestamp ?: now
+                repos.weight.insertWeightLog(
+                    WeightLogEntity(
+                        timestamp = logTimestamp + dayMs,
+                        weight = weight,
+                        unit = "lbs",
+                        bodyFatPercentage = bodyFat,
+                        notes = "Demo weight log.",
+                        injectionLogId = logId,
+                    )
+                )
+            }
+
             invalidateReminders()
         }
     }
