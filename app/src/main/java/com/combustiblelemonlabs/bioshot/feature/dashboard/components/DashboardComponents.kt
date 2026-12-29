@@ -25,6 +25,7 @@ fun NextDoseCountdownCard(
     latestMedication: MedicationEntity?,
     latestLog: InjectionLogEntity?,
     diffMillis: Long,
+    intervalProgress: DoseSchedule.IntervalProgress? = null,
     onNavigateToMedications: () -> Unit,
     onQuickLogClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -110,6 +111,13 @@ fun NextDoseCountdownCard(
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                // Derived interval progress ("Day X of Y"). Shown whenever the schedule has a
+                // defined interval; the value comes from the last-dose instant and the medication
+                // schedule, not from a stored field — hence the "derived" caption.
+                if (intervalProgress != null) {
+                    IntervalProgressBar(intervalProgress)
                 }
 
                 Button(
@@ -199,6 +207,53 @@ fun LatestInjectionInfoCard(
                 Text("View Body Map & History")
             }
         }
+    }
+}
+
+/**
+ * "Day X of Y" interval progress bar with a LinearProgressIndicator.
+ *
+ * The day/total values are derived at runtime from the last-dose instant and the medication
+ * schedule (see [DoseSchedule.intervalProgress]); nothing is stored. The caption says so
+ * explicitly so the number is never mistaken for a clinical field.
+ */
+@Composable
+fun IntervalProgressBar(
+    progress: DoseSchedule.IntervalProgress,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Day ${progress.dayOfInterval} of ${progress.totalDays}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "${(progress.fraction * 100).toInt()}% of interval",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        LinearProgressIndicator(
+            progress = { progress.fraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp),
+            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+        )
+        Text(
+            text = "Derived from your last dose date and schedule — not a stored value.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

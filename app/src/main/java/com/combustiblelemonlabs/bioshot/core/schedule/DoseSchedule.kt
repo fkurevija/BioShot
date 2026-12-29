@@ -62,4 +62,38 @@ object DoseSchedule {
         val positive = millisRemaining.coerceAtLeast(0L)
         return TimeUnit.MILLISECONDS.toDays(positive) to (TimeUnit.MILLISECONDS.toHours(positive) % 24)
     }
+
+    /** Position within the current dosing interval, for a "Day X of Y" indicator. */
+    data class IntervalProgress(
+        /** 1-based day within the interval; the dose day itself is day 1. */
+        val dayOfInterval: Int,
+        /** Total interval length in days. */
+        val totalDays: Int,
+        /** [dayOfInterval] / [totalDays], in (0, 1]. */
+        val fraction: Float,
+    )
+
+    /**
+     * Derives where the user is within the current dosing interval from the last dose instant.
+     * Uses whole 24-hour blocks from [lastInjectionAt] (instants, never local-midnight
+     * boundaries) so the value is monotonic and clock-change safe. [intervalDays] <= 0
+     * (e.g. AS_NEEDED) yields null — there is no interval to track. An overdue dose clamps to
+     * the final day instead of overflowing, and a future last-dose timestamp (clock skew)
+     * clamps to day 1.
+     */
+    fun intervalProgress(
+        lastInjectionAt: Long,
+        intervalDays: Int,
+        clock: Clock = Clock.systemDefaultZone(),
+    ): IntervalProgress? {
+        if (intervalDays <= 0) return null
+        val elapsedMillis = (clock.millis() - lastInjectionAt).coerceAtLeast(0L)
+        val dayIndex = (elapsedMillis / TimeUnit.DAYS.toMillis(1)).toInt() + 1
+        val day = dayIndex.coerceIn(1, intervalDays)
+        return IntervalProgress(
+            dayOfInterval = day,
+            totalDays = intervalDays,
+            fraction = day.toFloat() / intervalDays,
+        )
+    }
 }
