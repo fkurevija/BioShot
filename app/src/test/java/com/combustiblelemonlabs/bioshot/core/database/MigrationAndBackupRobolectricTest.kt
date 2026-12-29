@@ -400,6 +400,10 @@ class MigrationAndBackupRobolectricTest {
         assertTrue(symptomColumns.contains("kind"))
         assertTrue(symptomColumns.contains("instrument"))
         assertTrue(symptomColumns.contains("conditionTag"))
+        assertTrue(symptomColumns.contains("injectionLogId"))
+
+        // Verify injectionLogId FK column exists in weight_logs
+        assertTrue(columns("weight_logs").contains("injectionLogId"))
 
         // Verify conditionTag column exists in medications
         assertTrue(columns("medications").contains("conditionTag"))
@@ -512,6 +516,43 @@ class MigrationAndBackupRobolectricTest {
         assertEquals(0.62, drug?.bioavailability!!, 0.01)
         assertEquals("Label: t½ ~2 weeks", drug?.pkSourceNote)
         assertEquals(AdministrationKind.SC_INJECTION, drug?.route)
+
+        // injectionLogId FK links round trip: a symptom and a weight log can point at a dose.
+        val logId = runBlocking {
+            db.injectionLogDao().insertInjectionLog(
+                InjectionLogEntity(
+                    medicationId = 1L,
+                    timestamp = 4000L,
+                    site = com.combustiblelemonlabs.bioshot.core.model.InjectionSite.THIGH_LEFT,
+                    dosageGiven = "40mg"
+                )
+            )
+        }
+        val linkedSymptomId = runBlocking {
+            db.symptomDao().insertSymptomEntry(
+                SymptomEntryEntity(
+                    timestamp = 4100L,
+                    severity = 3,
+                    symptomName = "Injection site itch",
+                    injectionLogId = logId
+                )
+            )
+        }
+        val linkedWeightId = runBlocking {
+            db.weightDao().insertWeightLog(
+                WeightLogEntity(timestamp = 4200L, weight = 175.0, injectionLogId = logId)
+            )
+        }
+        assertEquals(
+            logId,
+            runBlocking { db.symptomDao().getSymptomEntryById(linkedSymptomId) }?.injectionLogId
+        )
+        assertEquals(
+            logId,
+            runBlocking { db.weightDao().getWeightLogById(linkedWeightId) }?.injectionLogId
+        )
+        // The migrated pre-existing symptom row carries over unlinked (injectionLogId = null).
+        assertNull(runBlocking { db.symptomDao().getSymptomEntryById(1L) }?.injectionLogId)
     }
 
     /**
@@ -646,6 +687,6 @@ class MigrationAndBackupRobolectricTest {
             const val V4_HASH = "4c908fe7395b2982eb754e93fb6e2036"
             const val V5_HASH = "4eebba5b55849c835f775be7dd6b9ddb"
             const val V6_HASH = "503521f307c95235e186a96c1dbd74cf"
-            const val V7_HASH = "2ad4f6cb388b64fff6c487db315d5d96"
+            const val V7_HASH = "b5bb88a37c41565f44878228500cf988"
         }
 }

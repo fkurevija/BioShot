@@ -147,37 +147,79 @@ abstract class BioShotDatabase : RoomDatabase() {
         }
 
         private val migration5To6 = object : Migration(5, 6) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
-                        db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
-                    }
-                }
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
+                db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
+            }
+        }
 
-                private val migration6To7 = object : Migration(6, 7) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        // Add AdministrationKind and infusion fields to injection_logs
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN kind TEXT NOT NULL DEFAULT 'SC_INJECTION'")
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionStartedAt INTEGER")
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionEndedAt INTEGER")
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN premedication TEXT")
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN reactionSeverity INTEGER")
-                        db.execSQL("ALTER TABLE injection_logs ADD COLUMN facility TEXT")
+        private val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Add AdministrationKind and infusion fields to injection_logs
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN kind TEXT NOT NULL DEFAULT 'SC_INJECTION'")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionStartedAt INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionEndedAt INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN premedication TEXT")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN reactionSeverity INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN facility TEXT")
 
-                        // Add SymptomKind, instrument, and conditionTag to symptom_entries
-                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'SYMPTOM'")
-                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN instrument TEXT")
-                        db.execSQL("ALTER TABLE symptom_entries ADD COLUMN conditionTag TEXT")
+                // Add conditionTag to medications
+                db.execSQL("ALTER TABLE medications ADD COLUMN conditionTag TEXT")
 
-                        // Add conditionTag to medications
-                        db.execSQL("ALTER TABLE medications ADD COLUMN conditionTag TEXT")
+                // Add PK parameters to drugs table
+                db.execSQL("ALTER TABLE drugs ADD COLUMN halfLifeHours REAL")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN bioavailability REAL")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN pkSourceNote TEXT")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN route TEXT")
 
-                        // Add PK parameters to drugs table
-                        db.execSQL("ALTER TABLE drugs ADD COLUMN halfLifeHours REAL")
-                        db.execSQL("ALTER TABLE drugs ADD COLUMN bioavailability REAL")
-                        db.execSQL("ALTER TABLE drugs ADD COLUMN pkSourceNote TEXT")
-                        db.execSQL("ALTER TABLE drugs ADD COLUMN route TEXT")
-                    }
-                }
+                // Rebuild symptom_entries: SQLite cannot add a foreign key via ALTER TABLE, so the
+                // injectionLogId column, its FK to injection_logs, and the kind/instrument/
+                // conditionTag columns are all introduced in one table rebuild (migration4To5
+                // precedent). Existing rows carry over unlinked (injectionLogId = null).
+                db.execSQL("ALTER TABLE symptom_entries RENAME TO symptom_entries_v6")
+                db.execSQL(
+                    "CREATE TABLE symptom_entries (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, " +
+                            "severity INTEGER NOT NULL, " +
+                            "symptomName TEXT NOT NULL, " +
+                            "notes TEXT, " +
+                            "tags TEXT NOT NULL DEFAULT '[]', " +
+                            "injectionLogId INTEGER, " +
+                            "kind TEXT NOT NULL DEFAULT 'SYMPTOM', " +
+                            "instrument TEXT, " +
+                            "conditionTag TEXT, " +
+                            "FOREIGN KEY (injectionLogId) REFERENCES injection_logs(id) ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO symptom_entries (id, timestamp, severity, symptomName, notes, tags) " +
+                            "SELECT id, timestamp, severity, symptomName, notes, tags FROM symptom_entries_v6"
+                )
+                db.execSQL("DROP TABLE symptom_entries_v6")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_symptom_entries_injectionLogId ON symptom_entries(injectionLogId)")
+
+                // Rebuild weight_logs the same way to add the injectionLogId FK.
+                db.execSQL("ALTER TABLE weight_logs RENAME TO weight_logs_v6")
+                db.execSQL(
+                    "CREATE TABLE weight_logs (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, " +
+                            "weight REAL NOT NULL, " +
+                            "unit TEXT NOT NULL DEFAULT 'lbs', " +
+                            "bodyFatPercentage REAL, " +
+                            "waistCm REAL, " +
+                            "notes TEXT, " +
+                            "injectionLogId INTEGER, " +
+                            "FOREIGN KEY (injectionLogId) REFERENCES injection_logs(id) ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO weight_logs (id, timestamp, weight, unit, bodyFatPercentage, waistCm, notes) " +
+                            "SELECT id, timestamp, weight, unit, bodyFatPercentage, waistCm, notes FROM weight_logs_v6"
+                )
+                db.execSQL("DROP TABLE weight_logs_v6")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_weight_logs_injectionLogId ON weight_logs(injectionLogId)")
+            }
+        }
 
         private val migration4To5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {

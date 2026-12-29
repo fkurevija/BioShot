@@ -41,7 +41,7 @@ class BackupCoordinatorRobolectricTest {
     }
 
     @Test
-    fun `export writes a versioned snapshot with all four tables and settings`() = runTest {
+    fun `export writes a versioned snapshot with all five tables and settings`() = runTest {
         seedRows()
         settings.setForceDark(true)
         val json = BackupCoordinator.exportJson(context)
@@ -52,6 +52,7 @@ class BackupCoordinatorRobolectricTest {
         assertTrue(json.contains("\"injection_logs\""))
         assertTrue(json.contains("\"symptom_entries\""))
         assertTrue(json.contains("\"weight_logs\""))
+        assertTrue(json.contains("\"drugs\""))
         assertTrue(json.contains("\"settings\""))
         assertTrue(json.contains("Humira"))
     }

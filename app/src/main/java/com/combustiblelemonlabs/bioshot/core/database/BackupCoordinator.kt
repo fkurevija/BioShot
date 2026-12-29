@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
- * Single entry point for full backups and restores of the four Room tables plus DataStore settings.
+ * Single entry point for full backups and restores of the five Room tables plus DataStore settings.
  * Backup files written before a migration use the raw on-disk database so they can be produced
  * before Room opens (and possibly migrates) it.
  */
@@ -44,6 +44,7 @@ object BackupCoordinator {
                 put("injection_logs", json.encodeToJsonElement(db.injectionLogDao().getAllInjectionLogsList()))
                 put("symptom_entries", json.encodeToJsonElement(db.symptomDao().getAllSymptomEntriesList()))
                 put("weight_logs", json.encodeToJsonElement(db.weightDao().getAllWeightLogsList()))
+                put("drugs", json.encodeToJsonElement(db.drugDao().getAllDrugsList()))
             })
             put("settings", settings)
         })
@@ -71,6 +72,7 @@ object BackupCoordinator {
                 put("injection_logs", exportRawTable(db, "injection_logs"))
                 put("symptom_entries", exportRawTable(db, "symptom_entries"))
                 put("weight_logs", if (tableExists(db, "weight_logs")) exportRawTable(db, "weight_logs") else buildJsonArray { })
+                put("drugs", if (tableExists(db, "drugs")) exportRawTable(db, "drugs") else buildJsonArray { })
             }
             val backup = buildJsonObject {
                 put("schemaVersion", JsonPrimitive(fromVersion))
@@ -116,6 +118,7 @@ object BackupCoordinator {
         val logs = decodeRows<InjectionLogEntity>(tables, "injection_logs")
         val symptoms = decodeRows<SymptomEntryEntity>(tables, "symptom_entries")
         val weights = decodeRows<WeightLogEntity>(tables, "weight_logs")
+        val drugs = decodeRows<DrugEntity>(tables, "drugs")
         val settings = root["settings"]?.jsonObject ?: buildJsonObject { }
 
         val db = BioShotDatabase.getDatabase(context)
@@ -124,7 +127,7 @@ object BackupCoordinator {
         val previousSettings = settingsRepository.exportSettingsJson()
         try {
             db.withTransaction {
-                applyTables(db, strategy, medications, logs, symptoms, weights)
+                applyTables(db, strategy, medications, logs, symptoms, weights, drugs)
             }
             settingsRepository.importSettingsJson(settings)
         } catch (failure: Throwable) {
@@ -147,6 +150,7 @@ object BackupCoordinator {
         val logs: List<InjectionLogEntity>,
         val symptoms: List<SymptomEntryEntity>,
         val weights: List<WeightLogEntity>,
+        val drugs: List<DrugEntity>,
     )
 
     private suspend fun captureTables(db: BioShotDatabase) = TableSnapshot(
@@ -154,6 +158,7 @@ object BackupCoordinator {
         logs = db.injectionLogDao().getAllInjectionLogsList(),
         symptoms = db.symptomDao().getAllSymptomEntriesList(),
         weights = db.weightDao().getAllWeightLogsList(),
+        drugs = db.drugDao().getAllDrugsList(),
     )
 
     private suspend fun TableSnapshot.restoreInto(db: BioShotDatabase) {
@@ -161,10 +166,12 @@ object BackupCoordinator {
         db.injectionLogDao().deleteAllInjectionLogs()
         db.symptomDao().deleteAllSymptomEntries()
         db.weightDao().deleteAllWeightLogs()
+        db.drugDao().deleteAllDrugs()
         medications.forEach { db.medicationDao().insertMedication(it) }
         logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
         symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
         weights.forEach { db.weightDao().insertWeightLog(it) }
+        drugs.forEach { db.drugDao().insertDrug(it) }
     }
 
     private suspend fun applyTables(
@@ -174,6 +181,7 @@ object BackupCoordinator {
         logs: List<InjectionLogEntity>,
         symptoms: List<SymptomEntryEntity>,
         weights: List<WeightLogEntity>,
+        drugs: List<DrugEntity>,
     ) {
         when (strategy) {
             ConflictStrategy.OVERWRITE -> {
@@ -181,16 +189,19 @@ object BackupCoordinator {
                 db.injectionLogDao().deleteAllInjectionLogs()
                 db.symptomDao().deleteAllSymptomEntries()
                 db.weightDao().deleteAllWeightLogs()
+                db.drugDao().deleteAllDrugs()
                 medications.forEach { db.medicationDao().insertMedication(it) }
                 logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
                 symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
                 weights.forEach { db.weightDao().insertWeightLog(it) }
+                drugs.forEach { db.drugDao().insertDrug(it) }
             }
             ConflictStrategy.MERGE -> {
                 medications.forEach { db.medicationDao().insertMedication(it.copy(id = 0L)) }
                 logs.forEach { db.injectionLogDao().insertInjectionLog(it.copy(id = 0L)) }
                 symptoms.forEach { db.symptomDao().insertSymptomEntry(it.copy(id = 0L)) }
                 weights.forEach { db.weightDao().insertWeightLog(it.copy(id = 0L)) }
+                drugs.forEach { db.drugDao().insertDrug(it.copy(id = 0L)) }
             }
             ConflictStrategy.SKIP -> {
                 medications.forEach {
@@ -211,6 +222,11 @@ object BackupCoordinator {
                 weights.forEach {
                     if (db.weightDao().getWeightLogById(it.id) == null) {
                         db.weightDao().insertWeightLog(it)
+                    }
+                }
+                drugs.forEach {
+                    if (db.drugDao().getDrugById(it.id) == null) {
+                        db.drugDao().insertDrug(it)
                     }
                 }
             }

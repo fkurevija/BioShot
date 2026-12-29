@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "2ad4f6cb388b64fff6c487db315d5d96",
+    "identityHash": "b5bb88a37c41565f44878228500cf988",
     "entities": [
       {
         "tableName": "medications",
@@ -227,7 +227,7 @@
       },
       {
         "tableName": "symptom_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `severity` INTEGER NOT NULL, `symptomName` TEXT NOT NULL, `notes` TEXT, `tags` TEXT NOT NULL, `kind` TEXT NOT NULL, `instrument` TEXT, `conditionTag` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `severity` INTEGER NOT NULL, `symptomName` TEXT NOT NULL, `notes` TEXT, `tags` TEXT NOT NULL, `injectionLogId` INTEGER, `kind` TEXT NOT NULL, `instrument` TEXT, `conditionTag` TEXT, FOREIGN KEY(`injectionLogId`) REFERENCES `injection_logs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -265,6 +265,11 @@
             "notNull": true
           },
           {
+            "fieldPath": "injectionLogId",
+            "columnName": "injectionLogId",
+            "affinity": "INTEGER"
+          },
+          {
             "fieldPath": "kind",
             "columnName": "kind",
             "affinity": "TEXT",
@@ -286,11 +291,35 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "idx_symptom_entries_injectionLogId",
+            "unique": false,
+            "columnNames": [
+              "injectionLogId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_symptom_entries_injectionLogId` ON `${TABLE_NAME}` (`injectionLogId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "injection_logs",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "injectionLogId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
       },
       {
         "tableName": "weight_logs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `weight` REAL NOT NULL, `unit` TEXT NOT NULL, `bodyFatPercentage` REAL, `waistCm` REAL, `notes` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `weight` REAL NOT NULL, `unit` TEXT NOT NULL, `bodyFatPercentage` REAL, `waistCm` REAL, `notes` TEXT, `injectionLogId` INTEGER, FOREIGN KEY(`injectionLogId`) REFERENCES `injection_logs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -330,6 +359,11 @@
             "fieldPath": "notes",
             "columnName": "notes",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "injectionLogId",
+            "columnName": "injectionLogId",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -337,7 +371,31 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "idx_weight_logs_injectionLogId",
+            "unique": false,
+            "columnNames": [
+              "injectionLogId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_weight_logs_injectionLogId` ON `${TABLE_NAME}` (`injectionLogId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "injection_logs",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "injectionLogId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
       },
       {
         "tableName": "drugs",
@@ -407,7 +465,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2ad4f6cb388b64fff6c487db315d5d96')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b5bb88a37c41565f44878228500cf988')"
     ]
   }
 }

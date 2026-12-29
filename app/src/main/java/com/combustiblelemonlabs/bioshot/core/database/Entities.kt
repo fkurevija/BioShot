@@ -88,7 +88,18 @@ data class InjectionLogEntity(
 )
 
 @Serializable
-@Entity(tableName = "symptom_entries")
+@Entity(
+    tableName = "symptom_entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = InjectionLogEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["injectionLogId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["injectionLogId"], name = "idx_symptom_entries_injectionLogId")]
+)
 data class SymptomEntryEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -97,13 +108,25 @@ data class SymptomEntryEntity(
     val symptomName: String,
     val notes: String? = null,
     val tags: List<String> = emptyList(),
+    val injectionLogId: Long? = null,
     val kind: SymptomKind = SymptomKind.SYMPTOM,
     val instrument: String? = null,
     val conditionTag: String? = null
 )
 
 @Serializable
-@Entity(tableName = "weight_logs")
+@Entity(
+    tableName = "weight_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = InjectionLogEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["injectionLogId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["injectionLogId"], name = "idx_weight_logs_injectionLogId")]
+)
 data class WeightLogEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -112,7 +135,8 @@ data class WeightLogEntity(
     val unit: String = "lbs",
     val bodyFatPercentage: Double? = null,
     val waistCm: Double? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val injectionLogId: Long? = null
 )
 
 @Serializable
