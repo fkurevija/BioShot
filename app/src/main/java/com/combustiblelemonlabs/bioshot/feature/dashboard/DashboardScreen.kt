@@ -20,6 +20,7 @@ import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
 import com.combustiblelemonlabs.bioshot.core.schedule.NextDoseResolver
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.NextDoseCountdownCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.LatestInjectionInfoCard
@@ -67,6 +68,17 @@ fun DashboardScreen(
     val nextDoseTime = nextDose?.nextDoseTime
 
     val diffMillis = if (nextDoseTime != null) nextDoseTime - clock.millis() else 0L
+
+    // Derived "Day X of Y" position within the current dosing interval, anchored on the same
+    // last-dose instant the countdown uses (last log timestamp, or medication creation when no
+    // log exists yet). Null for AS_NEEDED schedules, which have no interval to track.
+    val intervalProgress = nextDose?.let { dose ->
+        val intervalDays = DoseSchedule.intervalDays(
+            dose.medication.frequency,
+            dose.medication.customIntervalDays,
+        )
+        DoseSchedule.intervalProgress(dose.lastInjectionAt, intervalDays, clock)
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -118,6 +130,7 @@ fun DashboardScreen(
                 latestMedication = latestMedication,
                 latestLog = nextDoseLog,
                 diffMillis = diffMillis,
+                intervalProgress = intervalProgress,
                 onNavigateToMedications = onNavigateToMedications,
                 onQuickLogClick = onQuickLogClick
             )
