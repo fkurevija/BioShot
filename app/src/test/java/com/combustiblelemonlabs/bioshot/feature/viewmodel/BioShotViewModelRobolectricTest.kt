@@ -10,9 +10,11 @@ import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SettingsRepositoryRobolectricTest
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -222,6 +224,65 @@ class BioShotViewModelRobolectricTest {
             val log = waitFor(viewModel.injectionLogs) { it.size == 1 }.single()
             assertEquals(0, log.painLevel)
             assertFalse(viewModel.remindersEnabled.value)
+        } finally {
+            medicationCollector.cancel()
+            logCollector.cancel()
+        }
+    }
+
+    @Test
+    fun `draft insert persists IV infusion fields and clamps reaction severity`() = runBlocking {
+        val viewModel = viewModel()
+        val medicationCollector = launch { viewModel.medications.collect { } }
+        val logCollector = launch { viewModel.injectionLogs.collect { } }
+        try {
+            viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null)
+            val medication = waitFor(viewModel.medications) { it.size == 1 }.single()
+
+            viewModel.insertInjectionLog(
+                InjectionLogDraft(
+                    medicationId = medication.id,
+                    site = InjectionSite.ABDOMEN_LEFT,
+                    dosageGiven = "200mg",
+                    timestamp = 4000L,
+                    kind = AdministrationKind.IV_INFUSION,
+                    infusionStartedAt = 3600_000L,
+                    infusionEndedAt = 7200_000L,
+                    premedication = "diphenhydramine",
+                    reactionSeverity = 9, // out of range, must clamp to 4
+                    facility = "Infusion Center",
+                )
+            )
+            val ivLog = waitFor(viewModel.injectionLogs) { it.size == 1 }.single()
+            assertEquals(AdministrationKind.IV_INFUSION, ivLog.kind)
+            assertEquals(3600_000L, ivLog.infusionStartedAt)
+            assertEquals(7200_000L, ivLog.infusionEndedAt)
+            assertEquals("diphenhydramine", ivLog.premedication)
+            assertEquals(4, ivLog.reactionSeverity)
+            assertEquals("Infusion Center", ivLog.facility)
+
+            // An SC draft must never carry infusion fields, even if the form passed some.
+            viewModel.insertInjectionLog(
+                InjectionLogDraft(
+                    medicationId = medication.id,
+                    site = InjectionSite.THIGH_LEFT,
+                    dosageGiven = "40mg",
+                    timestamp = 5000L,
+                    kind = AdministrationKind.SC_INJECTION,
+                    infusionStartedAt = 1000L,
+                    infusionEndedAt = 2000L,
+                    premedication = "should be dropped",
+                    reactionSeverity = 2,
+                    facility = "should be dropped",
+                )
+            )
+            val scLog = waitFor(viewModel.injectionLogs) { it.size == 2 }.single { it.timestamp == 5000L }
+            assertEquals(AdministrationKind.SC_INJECTION, scLog.kind)
+            assertNull(scLog.infusionStartedAt)
+            assertNull(scLog.infusionEndedAt)
+            assertNull(scLog.premedication)
+            assertNull(scLog.reactionSeverity)
+            assertNull(scLog.facility)
         } finally {
             medicationCollector.cancel()
             logCollector.cancel()

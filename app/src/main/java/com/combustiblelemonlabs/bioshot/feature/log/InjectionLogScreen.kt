@@ -16,6 +16,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.schedule.SiteRotation
 import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogBodyMap
@@ -34,13 +35,15 @@ fun InjectionLogScreen(
     shotCount: Int,
     selectedMedicationId: Long,
     onMedicationSelected: (Long) -> Unit,
-    onSaveInjectionLog: (Long, InjectionSite, String, String?, String?, Int?, List<String>, Long) -> Unit,
+    onSaveInjectionLog: (InjectionLogDraft) -> Unit,
     onUpdateInjectionLog: (InjectionLogEntity) -> Unit,
     onDeleteInjectionLog: (InjectionLogEntity) -> Unit,
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedSite by remember { mutableStateOf(InjectionSite.ABDOMEN_LEFT) }
+    var administrationKind by remember { mutableStateOf(AdministrationKind.SC_INJECTION) }
+    var infusionValues by remember { mutableStateOf(InfusionFormValues()) }
 
     val recommendedSite = remember(injectionLogs) {
         SiteRotation.recommendedSite(injectionLogs.map { it.site })
@@ -210,23 +213,38 @@ fun InjectionLogScreen(
                 recommendedSite = recommendedSite,
                 selectedTimestamp = selectedTimestamp,
                 onShowDateTimePicker = { showDatePicker = true },
+                administrationKind = administrationKind,
+                onAdministrationKindSelected = { administrationKind = it },
+                infusionValues = infusionValues,
+                onInfusionValuesChanged = { infusionValues = it },
                 onSave = {
                     if (selectedMedicationId != 0L) {
                         val med = medications.find { it.id == selectedMedicationId }
+                        val isIv = administrationKind == AdministrationKind.IV_INFUSION
                         onSaveInjectionLog(
-                            selectedMedicationId,
-                            selectedSite,
-                            dosageInput.ifBlank { med?.dosage ?: "40mg" },
-                            lotNumberInput.ifBlank { null },
-                            notesInput.ifBlank { null },
-                            painLevelInput.toInt(),
-                            emptyList(),
-                            selectedTimestamp
+                            InjectionLogDraft(
+                                medicationId = selectedMedicationId,
+                                site = selectedSite,
+                                dosageGiven = dosageInput.ifBlank { med?.dosage ?: "40mg" },
+                                lotNumber = lotNumberInput.ifBlank { null },
+                                notes = notesInput.ifBlank { null },
+                                painLevel = if (isIv) null else painLevelInput.toInt(),
+                                sideEffects = emptyList(),
+                                timestamp = selectedTimestamp,
+                                kind = administrationKind,
+                                infusionStartedAt = if (isIv) infusionValues.startedAt ?: selectedTimestamp else null,
+                                infusionEndedAt = if (isIv) infusionValues.endedAt ?: infusionValues.startedAt ?: selectedTimestamp else null,
+                                premedication = if (isIv) infusionValues.premedication else null,
+                                reactionSeverity = if (isIv) infusionValues.reactionSeverity else null,
+                                facility = if (isIv) infusionValues.facility else null,
+                            )
                         )
                         dosageInput = ""
                         lotNumberInput = ""
                         notesInput = ""
                         selectedTimestamp = System.currentTimeMillis()
+                        infusionValues = InfusionFormValues()
+                        administrationKind = AdministrationKind.SC_INJECTION
                     }
                 }
             )
@@ -272,7 +290,7 @@ fun InjectionLogScreenPreview() {
             shotCount = 0,
             selectedMedicationId = 0,
             onMedicationSelected = {},
-            onSaveInjectionLog = { _, _, _, _, _, _, _, _ -> },
+            onSaveInjectionLog = { _ -> },
             onUpdateInjectionLog = {},
             onDeleteInjectionLog = {},
             onNavigateToSettings = {}

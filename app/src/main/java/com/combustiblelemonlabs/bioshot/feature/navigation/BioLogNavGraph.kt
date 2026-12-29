@@ -285,8 +285,8 @@ fun BioShotNavGraph(
                             shotCount = viewModel.shotCount.collectAsStateWithLifecycle().value,
                             selectedMedicationId = viewModel.selectedMedicationId.collectAsStateWithLifecycle().value,
                             onMedicationSelected = { selectedId -> viewModel.setSelectedMedicationId(selectedId) },
-                            onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp ->
-                                viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp)
+                            onSaveInjectionLog = { draft ->
+                                viewModel.insertInjectionLog(draft)
                             },
                             onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
                             onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },

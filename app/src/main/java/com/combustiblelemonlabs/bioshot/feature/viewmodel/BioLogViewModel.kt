@@ -19,6 +19,7 @@ import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomRepository
 import com.combustiblelemonlabs.bioshot.core.database.WeightLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.WeightRepository
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
@@ -26,6 +27,7 @@ import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
+import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogDraft
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -331,6 +333,36 @@ class BioShotViewModel(
                 notes = notes,
                 painLevel = painLevel?.coerceIn(0, 10),
                 sideEffects = sideEffects
+            )
+            repositories.value?.injectionLog?.insertInjectionLog(entry)
+            invalidateReminders()
+        }
+    }
+
+    /**
+     * Route-aware insert used by the injection-log form: accepts the full
+     * [InjectionLogDraft] including the IV-infusion columns. SC drafts leave the
+     * infusion fields null. The legacy parameter-list overload above is kept
+     * intact for existing callers and tests.
+     */
+    fun insertInjectionLog(draft: InjectionLogDraft) {
+        viewModelScope.launch {
+            val isIv = draft.kind == AdministrationKind.IV_INFUSION
+            val entry = InjectionLogEntity(
+                medicationId = draft.medicationId,
+                timestamp = draft.timestamp,
+                site = draft.site,
+                dosageGiven = draft.dosageGiven,
+                lotNumber = draft.lotNumber,
+                notes = draft.notes,
+                painLevel = draft.painLevel?.coerceIn(0, 10),
+                sideEffects = draft.sideEffects,
+                kind = draft.kind,
+                infusionStartedAt = if (isIv) draft.infusionStartedAt else null,
+                infusionEndedAt = if (isIv) draft.infusionEndedAt else null,
+                premedication = if (isIv) draft.premedication?.takeIf { it.isNotBlank() } else null,
+                reactionSeverity = if (isIv) draft.reactionSeverity?.coerceIn(0, 4) else null,
+                facility = if (isIv) draft.facility?.takeIf { it.isNotBlank() } else null,
             )
             repositories.value?.injectionLog?.insertInjectionLog(entry)
             invalidateReminders()
