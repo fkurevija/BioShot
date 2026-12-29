@@ -22,9 +22,11 @@ import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
 import com.combustiblelemonlabs.bioshot.core.schedule.NextDoseResolver
+import com.combustiblelemonlabs.bioshot.core.schedule.IntervalDriftAnalyzer
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.NextDoseCountdownCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.LatestInjectionInfoCard
 import com.combustiblelemonlabs.bioshot.feature.dashboard.components.BiologicHealthTrackerCard
+import com.combustiblelemonlabs.bioshot.feature.dashboard.components.IntervalDriftCard
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import java.time.Clock
 
@@ -80,6 +82,8 @@ fun DashboardScreen(
         DoseSchedule.intervalProgress(dose.lastInjectionAt, intervalDays, clock)
     }
 
+    val intervalDrift = latestMedication?.let { IntervalDriftAnalyzer.analyze(injectionLogs, it) }
+
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -134,6 +138,9 @@ fun DashboardScreen(
                 onNavigateToMedications = onNavigateToMedications,
                 onQuickLogClick = onQuickLogClick
             )
+
+            // Interval Drift insight — surfaced, never smoothed (design guardrail).
+            IntervalDriftCard(drift = intervalDrift)
 
             // Biologic Health & Weight Tracker Card
             BiologicHealthTrackerCard(
