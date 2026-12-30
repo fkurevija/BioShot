@@ -32,6 +32,10 @@ abstract class BioShotDatabase : RoomDatabase() {
     abstract fun drugDao(): DrugDao
 
     companion object {
+        /** Sentinel [dbName]: [buildDatabase] returns a fresh in-memory database instead of a
+         *  file. Tests use it to sidestep Robolectric file-open failures (SQLITE_CANTOPEN). */
+        const val TEST_IN_MEMORY_DB = "bioshot-test-in-memory"
+
         @Volatile
         private var INSTANCE: BioShotDatabase? = null
 
@@ -47,6 +51,10 @@ abstract class BioShotDatabase : RoomDatabase() {
 
         private fun buildDatabase(context: Context, dbName: String): BioShotDatabase {
             try {
+                if (dbName == TEST_IN_MEMORY_DB) {
+                    // In-memory: no file on disk, so no SQLITE_CANTOPEN file-open under Robolectric.
+                    return Room.inMemoryDatabaseBuilder(context, BioShotDatabase::class.java).build()
+                }
                 // A verified backup is a precondition for migration, not a best-effort side effect.
                 val currentVersion = getExistingDatabaseVersion(context, dbName)
                 if (currentVersion > 0 && currentVersion < DatabaseSchema.VERSION) {

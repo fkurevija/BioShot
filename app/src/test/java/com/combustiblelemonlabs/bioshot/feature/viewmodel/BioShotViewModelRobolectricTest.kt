@@ -160,7 +160,8 @@ class BioShotViewModelRobolectricTest {
 
     @Test
     fun `loadDemoData seeds a demo medication six shortening-interval logs and linked weight logs`() = runBlocking {
-        val viewModel = viewModel()
+        // In-memory DB: sidesteps the Robolectric file-open CANTOPEN that starved this test.
+        val viewModel = BioShotViewModel(context.applicationContext as Application, null, BioShotDatabase.TEST_IN_MEMORY_DB)
         val medicationCollector = launch { viewModel.medications.collect { } }
         val logCollector = launch { viewModel.injectionLogs.collect { } }
         val symptomCollector = launch { viewModel.symptomEntries.collect { } }
