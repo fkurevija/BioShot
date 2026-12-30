@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.combustiblelemonlabs.bioshot.core.database.BackupCoordinator
 import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.database.DatabaseMigrationException
+import com.combustiblelemonlabs.bioshot.core.database.DefaultDrugRepository
 import com.combustiblelemonlabs.bioshot.core.database.DefaultInjectionLogRepository
 import com.combustiblelemonlabs.bioshot.core.database.DefaultMedicationRepository
 import com.combustiblelemonlabs.bioshot.core.database.DefaultSymptomRepository
 import com.combustiblelemonlabs.bioshot.core.database.DefaultWeightRepository
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
+import com.combustiblelemonlabs.bioshot.core.database.DrugRepository
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogRepository
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
@@ -25,6 +28,7 @@ import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.core.pk.DrugSeeder
 import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogDraft
@@ -41,6 +45,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,7 +64,8 @@ class BioShotViewModel(
         val medication: MedicationRepository,
         val injectionLog: InjectionLogRepository,
         val symptom: SymptomRepository,
-        val weight: WeightRepository
+        val weight: WeightRepository,
+        val drug: DrugRepository
     )
 
     private val appContext = application
@@ -70,6 +77,9 @@ class BioShotViewModel(
 
     private var database: BioShotDatabase? = null
     private val repositories = MutableStateFlow<Repositories?>(null)
+
+    private val _demoDataError = MutableStateFlow<String?>(null)
+    val demoDataError: StateFlow<String?> = _demoDataError.asStateFlow()
 
     val settingsRepository = SettingsRepository(appContext)
 
@@ -122,8 +132,19 @@ class BioShotViewModel(
             medication = DefaultMedicationRepository(db.medicationDao()),
             injectionLog = DefaultInjectionLogRepository(db.injectionLogDao()),
             symptom = DefaultSymptomRepository(db.symptomDao()),
-            weight = DefaultWeightRepository(db.weightDao())
+            weight = DefaultWeightRepository(db.weightDao()),
+            drug = DefaultDrugRepository(db.drugDao())
         )
+    }
+
+    /**
+     * Seeds the clinical drug catalog (idempotent). Called from MainActivity.onCreate so the
+     * catalog is populated once per app launch, outside the ViewModel's test path.
+     */
+    fun seedDrugCatalog() {
+        viewModelScope.launch {
+            database?.let { DrugSeeder.seedIfEmpty(it) }
+        }
     }
 
     /** Drops all data and recreates the database from scratch. Only call after user confirmation. */
@@ -238,6 +259,10 @@ class BioShotViewModel(
         .flatMapLatest { it?.weight?.getAllWeightLogs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val drugs: StateFlow<List<DrugEntity>> = repositories
+        .flatMapLatest { it?.drug?.getAllDrugs() ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun insertMedication(
         name: String,
         dosage: String,
@@ -250,6 +275,7 @@ class BioShotViewModel(
         expirationDate: Long? = null,
         medicationType: String = "biologic",
         isActive: Boolean = true,
+        drugId: Long? = null,
     ) {
         viewModelScope.launch {
             repositories.value?.medication?.insertMedication(
@@ -266,6 +292,7 @@ class BioShotViewModel(
                     expirationDate = expirationDate,
                     medicationType = medicationType,
                     isActive = isActive,
+                    drugId = drugId,
                 )
             )
             invalidateReminders()
@@ -438,9 +465,9 @@ class BioShotViewModel(
      * repositories/DAOs (no raw SQL) so enum/FK storage and generated row ids are handled
      * by Room; the insert methods return the generated row Longs used to link child rows.
      */
-    fun loadDemoData() {
-        viewModelScope.launch {
-            val repos = repositories.value ?: return@launch
+    suspend fun loadDemoData() {
+        try {
+            val repos = repositories.value ?: return
             val now = System.currentTimeMillis()
             val dayMs = TimeUnit.DAYS.toMillis(1)
 
@@ -504,6 +531,10 @@ class BioShotViewModel(
             }
 
             invalidateReminders()
+        } catch (e: Throwable) {
+            _demoDataError.value = e.message ?: e.toString()
         }
     }
+
+    fun launchLoadDemoData() = viewModelScope.launch { loadDemoData() }
 }

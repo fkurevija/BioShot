@@ -53,6 +53,7 @@ fun BioShotNavGraph(
     val injectionLogs by viewModel.injectionLogs.collectAsStateWithLifecycle()
     val symptomEntries by viewModel.symptomEntries.collectAsStateWithLifecycle()
     val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
+    val drugs by viewModel.drugs.collectAsStateWithLifecycle()
 
     val currentScreen = backStack.lastOrNull() ?: Screen.Dashboard
 
@@ -133,7 +134,10 @@ fun BioShotNavGraph(
                             onDeleteMedication = { viewModel.deleteMedication(it) },
                             onDeactivateMedication = { viewModel.deactivateMedication(it) },
                             onActivateMedication = { viewModel.activateMedication(it) },
-                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) },
+                            // Sit above the bottom navigation bar so the add FAB isn't hidden
+                            // behind it (only Dashboard previously received innerPadding).
+                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                         )
                     }
                     entry<Screen.MedicationSetupWizard> { key ->
@@ -160,10 +164,12 @@ fun BioShotNavGraph(
                             inventoryCount = draft.inventoryCount,
                             expirationDate = draft.expirationDate,
                             medicationType = draft.medicationType,
+                            drugId = draft.drugId,
                         )
 
                         MedicationSetupWizardScreen(
                             initialMedication = initialMedication,
+                            drugs = drugs,
                             onSaveMedication = { draft ->
                                 if (initialMedication != null) {
                                     // Editing existing — a type change on an active med can collide
@@ -205,6 +211,7 @@ fun BioShotNavGraph(
                                             inventoryCount = draft.inventoryCount,
                                             expirationDate = draft.expirationDate,
                                             medicationType = draft.medicationType,
+                                            drugId = draft.drugId,
                                         )
                                         pop()
                                     }
@@ -222,6 +229,7 @@ fun BioShotNavGraph(
                                         expirationDate = draft.expirationDate,
                                         medicationType = draft.medicationType,
                                         isActive = false,
+                                        drugId = draft.drugId,
                                     )
                                     pop()
                                 }
@@ -309,6 +317,7 @@ fun BioShotNavGraph(
                         PkChartScreen(
                             medications = medications,
                             injectionLogs = injectionLogs,
+                            drugs = drugs,
                             onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
                         )
                     }
@@ -317,6 +326,7 @@ fun BioShotNavGraph(
                             medications = medications,
                             injectionLogs = injectionLogs,
                             symptomEntries = symptomEntries,
+                            drugs = drugs,
                             forceDark = viewModel.forceDark.collectAsStateWithLifecycle().value,
                             remindersEnabled = viewModel.remindersEnabled.collectAsStateWithLifecycle().value,
                             customReminders = viewModel.customReminders.collectAsStateWithLifecycle().value,
@@ -329,7 +339,8 @@ fun BioShotNavGraph(
                             onReminderTimeChanged = { h, m -> viewModel.setReminderTime(h, m) },
                             onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
                             onResetDatabase = { viewModel.resetDatabase() },
-                            onDataImported = { viewModel.invalidateReminders() }
+                            onDataImported = { viewModel.invalidateReminders() },
+                            onLoadDemoData = { viewModel.launchLoadDemoData() }
                         )
                     }
                 }

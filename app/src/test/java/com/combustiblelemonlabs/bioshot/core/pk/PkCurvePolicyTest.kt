@@ -1,11 +1,17 @@
 package com.combustiblelemonlabs.bioshot.core.pk
 
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
+import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
+import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
+import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Calendar
 
@@ -52,6 +58,38 @@ class PkCurvePolicyTest {
             absorptionHalfLifeHours = 24.0,
         )
         assertNotEquals(legacyPdfCurve.size, chartCurve.size)
+    }
+
+    @Test
+    fun `per-drug lookup uses the linked drug half-life and falls back when absent`() {
+        val logs = listOf(log(plusDays(now, -7), "40mg")) // medicationId = 1
+        val medication = MedicationEntity(
+            id = 1L,
+            name = "Ozempic",
+            dosage = "0.5mg",
+            frequency = ScheduleType.WEEKLY,
+            deviceType = DeviceType.PEN,
+            drugId = 10L,
+        )
+        val drug = DrugEntity(
+            id = 10L,
+            name = "Ozempic",
+            genericName = "semaglutide",
+            halfLifeHours = 168.0,
+            route = AdministrationKind.SC_INJECTION,
+        )
+
+        // No medication/drug context -> no per-dose half-life -> scalar fallback applies.
+        assertNull(PkCurvePolicy.doseEvents(logs)[0].halfLifeHours)
+
+        // With the linked drug -> the dose carries that drug's half-life.
+        val perDrug = PkCurvePolicy.doseEvents(logs, listOf(medication), listOf(drug))
+        assertEquals(168.0, perDrug[0].halfLifeHours!!, 0.0)
+
+        // The curve built with the 168h drug must differ from the 336h fallback curve.
+        val perDrugCurve = PkCurvePolicy.curve(logs, now, listOf(medication), listOf(drug))
+        val fallbackCurve = PkCurvePolicy.curve(logs, now)
+        assertNotEquals(fallbackCurve, perDrugCurve)
     }
 
     @Test

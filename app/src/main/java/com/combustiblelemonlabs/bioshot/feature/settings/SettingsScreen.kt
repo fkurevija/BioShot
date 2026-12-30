@@ -22,6 +22,7 @@ import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.ReminderUnit
 import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.BuildConfig
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import androidx.core.content.ContextCompat
 
@@ -39,6 +40,7 @@ fun SettingsScreen(
     onRemindersChanged: (Boolean) -> Unit = {},
     onCustomRemindersChanged: (List<CustomReminder>) -> Unit = {},
     onReminderTimeChanged: (Int, Int) -> Unit = { _, _ -> },
+    onLoadDemoData: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -421,6 +423,48 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
+
+            // Debug section — only rendered in debug builds; invisible in release.
+            if (BuildConfig.DEBUG) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Rounded.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Column {
+                            Text(text = "Debug", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(text = "Loads clearly-labeled demo data to preview dashboard cards", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    AssistChip(
+                        onClick = {
+                            onLoadDemoData()
+                            Toast.makeText(
+                                context,
+                                "Demo data loaded — open your Dashboard to see it",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        label = { Text("Load demo data") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                    )
+                }
+
+                HorizontalDivider()
+            }
 
             // 6. About BioShot (at the bottom)
             Row(

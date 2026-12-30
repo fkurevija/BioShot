@@ -7,7 +7,9 @@ import org.robolectric.RobolectricTestRunner
 import com.combustiblelemonlabs.bioshot.core.database.BioShotDatabase
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +69,9 @@ class ViewModelRebindRobolectricTest {
             assertEquals("After", rebound.first().name)
         } finally {
             collector.cancel()
+            // Clear the VM's scope so its collector coroutines don't linger on the shared
+            // DB_NAME database and poison whichever test class runs next.
+            viewModel.viewModelScope.cancel()
         }
     }
 

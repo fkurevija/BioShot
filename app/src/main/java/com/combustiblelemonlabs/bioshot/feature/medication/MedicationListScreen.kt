@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
@@ -157,14 +158,22 @@ fun MedicationCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Name takes the flexible space and ellipsizes, so it can never crowd the
+                // action icons — those stay a consistent size, pinned to the right edge.
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = medication.name,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (!medication.isActive) {
                         Surface(
@@ -218,13 +227,26 @@ fun MedicationCard(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                BadgeItem(label = "Dosage", value = medication.dosage)
-                BadgeItem(label = "Frequency", value = medication.getFormattedFrequency())
-                BadgeItem(label = "Device", value = medication.deviceType.name.replace("_", " "))
-                BadgeItem(label = "Type", value = medication.medicationType.uppercase())
+            // 2×2 grid so the four attributes never cram/overflow a narrow screen.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BadgeItem(label = "Dosage", value = medication.dosage, modifier = Modifier.weight(1f))
+                    BadgeItem(label = "Frequency", value = medication.getFormattedFrequency(), modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BadgeItem(
+                        label = "Device",
+                        value = medication.deviceType.name.lowercase().replace("_", " ")
+                            .replaceFirstChar { it.uppercase() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    BadgeItem(
+                        label = "Type",
+                        value = medication.medicationType.replace("_", " ")
+                            .replaceFirstChar { it.uppercase() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             if (!medication.notes.isNullOrBlank()) {
@@ -239,19 +261,21 @@ fun MedicationCard(
 }
 
 @Composable
-fun BadgeItem(label: String, value: String) {
+fun BadgeItem(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.small
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.Start
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
             )
             Text(
                 text = value,

@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
@@ -24,7 +25,8 @@ object PdfReportExporter {
         context: Context,
         medications: List<MedicationEntity>,
         injectionLogs: List<InjectionLogEntity>,
-        symptomEntries: List<SymptomEntryEntity>
+        symptomEntries: List<SymptomEntryEntity>,
+        drugs: List<DrugEntity> = emptyList()
     ): Uri? {
         val pdfDocument = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 page dimensions
@@ -93,7 +95,7 @@ object PdfReportExporter {
         canvas.drawText("2. Estimated Serum Pharmacokinetic (PK) Curve", 40f, y, headerPaint)
         y += 18f
 
-        val curvePoints = PkCurvePolicy.curve(injectionLogs)
+        val curvePoints = PkCurvePolicy.curve(injectionLogs, medications = medications, drugs = drugs)
 
         if (curvePoints.isNotEmpty()) {
             val chartLeft = 50f

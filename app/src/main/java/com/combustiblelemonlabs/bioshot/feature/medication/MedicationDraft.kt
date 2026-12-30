@@ -18,6 +18,7 @@ data class MedicationDraft(
     val expirationDate: Long? = null,
     val medicationType: String = "biologic",
     val isActive: Boolean = true,
+    val drugId: Long? = null,
 ) {
     fun toEntity(id: Long = 0L, createdAt: Long = System.currentTimeMillis()): MedicationEntity = MedicationEntity(
         id = id,
@@ -34,5 +35,6 @@ data class MedicationDraft(
         expirationDate = expirationDate,
         medicationType = medicationType,
         isActive = isActive,
+        drugId = drugId,
     )
 }

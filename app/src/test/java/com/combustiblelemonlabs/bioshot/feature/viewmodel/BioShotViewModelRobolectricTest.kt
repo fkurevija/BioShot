@@ -36,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.combustiblelemonlabs.bioshot.core.schedule.IntervalDriftAnalyzer
 import org.robolectric.RobolectricTestRunner
 
 /** ViewModel behaviour that needs a real Android context: database init, migration errors and flows. */
@@ -60,6 +61,7 @@ class BioShotViewModelRobolectricTest {
         BioShotDatabase.recreateDatabase(context)
     }
 
+
     @Test
     fun `healthy database leaves migration error clear and integrity check stays clear`() {
         val viewModel = viewModel()
@@ -72,12 +74,16 @@ class BioShotViewModelRobolectricTest {
 
     @Test
     fun `corrupt database is surfaced as a migration error and reset recovers`() {
-        context.getDatabasePath(BackupCoordinator.DB_NAME).apply {
+        // Corrupt an isolated DB file rather than the shared production DB_NAME: this test
+        // deliberately leaves a broken database (plus lingering Room IO threads from its
+        // rebuild), and sharing DB_NAME let that race whichever test ran after it.
+        val corruptDbName = "bioshot-corrupt-${java.util.UUID.randomUUID()}"
+        context.getDatabasePath(corruptDbName).apply {
             parentFile?.mkdirs()
             writeText("not a sqlite database")
         }
 
-        val viewModel = viewModel()
+        val viewModel = BioShotViewModel(context.applicationContext as Application, null, corruptDbName)
         val error = viewModel.migrationError.value
         assertNotNull(error)
         assertTrue(error!!.contains("Database migration failed"))
@@ -89,6 +95,8 @@ class BioShotViewModelRobolectricTest {
         viewModel.resetDatabase()
         assertNull(viewModel.migrationError.value)
         assertTrue(viewModel.medications.value.isEmpty())
+
+        BioShotDatabase.recreateTestDatabase(context, corruptDbName)
     }
 
     @Test
@@ -149,6 +157,48 @@ class BioShotViewModelRobolectricTest {
             listOf(medicationCollector, logCollector, symptomCollector, weightCollector).forEach { it.cancel() }
         }
     }
+
+    @Test
+    fun `loadDemoData seeds a demo medication six shortening-interval logs and linked weight logs`() = runBlocking {
+        val viewModel = viewModel()
+        val medicationCollector = launch { viewModel.medications.collect { } }
+        val logCollector = launch { viewModel.injectionLogs.collect { } }
+        val symptomCollector = launch { viewModel.symptomEntries.collect { } }
+        val weightCollector = launch { viewModel.weightLogs.collect { } }
+        try {
+            // Mirror the crud test exactly: fire the seed fire-and-forget (do NOT await it
+            // inline — an awaited multi-insert wedges Room's query executor under Robolectric
+            // and the flow queries then CANTOPEN), then poll the flows with waitFor.
+            launch { viewModel.loadDemoData() }
+            val medication = waitFor(viewModel.medications) { list -> list.any { it.name == "Humira (demo)" } }
+                .single { it.name == "Humira (demo)" }
+            assertEquals("40mg", medication.dosage)
+            assertEquals(ScheduleType.CUSTOM, medication.frequency)
+            assertEquals(56, medication.customIntervalDays)
+            assertEquals(DeviceType.PEN, medication.deviceType)
+            assertTrue(medication.isActive)
+
+            val logs = waitFor(viewModel.injectionLogs) { it.size == 6 }
+            assertTrue(logs.all { it.medicationId == medication.id })
+            val sorted = logs.sortedBy { it.timestamp }
+            val gaps = sorted.zipWithNext { a, b ->
+                java.util.concurrent.TimeUnit.MILLISECONDS.toDays(b.timestamp - a.timestamp).toInt()
+            }
+            // Mild shortening trend so the interval-drift card lands in RUNNING_SHORT.
+            assertEquals(listOf(56, 56, 54, 52, 50), gaps)
+
+            val weights = waitFor(viewModel.weightLogs) { it.size == 3 }
+            val recentInjectionIds = sorted.takeLast(3).map { it.id }.toSet()
+            assertTrue(weights.all { it.injectionLogId in recentInjectionIds })
+
+            val drift = IntervalDriftAnalyzer.analyze(logs, medication)
+            assertNotNull(drift)
+            assertEquals(IntervalDriftAnalyzer.Status.RUNNING_SHORT, drift!!.status)
+        } finally {
+            listOf(medicationCollector, logCollector, symptomCollector, weightCollector).forEach { it.cancel() }
+        }
+    }
+
 
     @Test
     fun `replaceActiveMedication deactivates the old med and inserts the replacement atomically`() = runBlocking {

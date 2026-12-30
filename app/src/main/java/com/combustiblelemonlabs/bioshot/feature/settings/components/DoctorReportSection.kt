@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
@@ -25,7 +26,8 @@ fun DoctorReportSection(
     medications: List<MedicationEntity>,
     injectionLogs: List<InjectionLogEntity>,
     symptomEntries: List<SymptomEntryEntity>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    drugs: List<DrugEntity> = emptyList()
 ) {
     val context = LocalContext.current
 
@@ -99,7 +101,7 @@ fun DoctorReportSection(
 
                 Button(
                     onClick = {
-                        val pdfUri = PdfReportExporter.generatePdfReport(context, medications, injectionLogs, symptomEntries)
+                        val pdfUri = PdfReportExporter.generatePdfReport(context, medications, injectionLogs, symptomEntries, drugs)
                         if (pdfUri != null) {
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
