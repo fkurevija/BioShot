@@ -104,7 +104,22 @@ fun MedicationSetupWizardScreen(
     // the selected medication type so a GLP-1 name won't link under Biologic (and vice versa).
     var selectedDrugId by rememberSaveable { mutableStateOf(initialMedication?.drugId) }
     var drugExpanded by remember { mutableStateOf(false) }
-    var drugPickedManually by remember { mutableStateOf(initialMedication != null) }
+    // rememberSaveable, not remember: on rotation/process restore a plain remember would
+    // reset this to false, the suggestion effect below would re-run, and a drug link the
+    // user explicitly chose (or declined) would be silently replaced by the name-based
+    // suggestion — saving an unconfirmed drugId.
+    var drugPickedManually by rememberSaveable { mutableStateOf(initialMedication != null) }
+    // A linked drug must match the current medication type. Switching the type clears a link
+    // that no longer fits and re-arms name-based suggestions for the new type, so a
+    // mismatched drugId can never be saved under the wrong type. Declared BEFORE the
+    // suggestion effect so a clear is followed by a fresh suggestion in the same change.
+    LaunchedEffect(medicationType) {
+        val linked = drugs.firstOrNull { it.id == selectedDrugId }
+        if (linked != null && DrugCatalog.typeOf(linked) != medicationType) {
+            selectedDrugId = null
+            drugPickedManually = false
+        }
+    }
     LaunchedEffect(name, drugs, medicationType) {
         if (!drugPickedManually) {
             val typedDrugs = drugs.filter { DrugCatalog.typeOf(it) == medicationType }

@@ -91,7 +91,11 @@ fun InjectionLogItemCard(
             }
 
             Text(
-                text = "Dosage: ${log.dosageGiven} | Pain: ${log.painLevel ?: 0}/10",
+                text = buildString {
+                    append("Dosage: ${log.dosageGiven}")
+                    // Never display a pain score that was never recorded (IV logs store null).
+                    log.painLevel?.let { append(" | Pain: $it/10") }
+                },
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(

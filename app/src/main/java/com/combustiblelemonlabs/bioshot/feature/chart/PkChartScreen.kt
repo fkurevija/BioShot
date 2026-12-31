@@ -39,8 +39,6 @@ fun PkChartScreen(
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestMed = medications.firstOrNull()
-
     // Chart and PDF consume the same policy, so step count, dose fallback and
     // bioavailability cannot drift between the two views. Per-drug half-lives come
     // from the linked drug catalog; unlinked meds fall back to the policy default.
@@ -132,7 +130,14 @@ fun PkChartScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = if (latestMed != null) "Medication: ${latestMed.name}" else "No Medication Selected",
+                        // The curve aggregates every logged dose (each dose resolved through
+                        // its own medication's linked drug), so the label must not imply a
+                        // single medication when several contributed.
+                        text = when {
+                            medications.isEmpty() -> "No medications recorded"
+                            medications.size == 1 -> "Medication: ${medications.first().name}"
+                            else -> "Aggregate across ${medications.size} medications"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

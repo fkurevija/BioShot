@@ -218,7 +218,7 @@ fun InjectionLogScreen(
                 onNotesChanged = { notesInput = it },
                 selectedSite = selectedSite,
                 onSiteSelected = { selectedSite = it },
-                recentSites = injectionLogs.asSequence().take(3).map { (_, _, _, site) -> site }.toList(),
+                recentSites = SiteRotation.recentSites(injectionLogs.map { it.site }),
                 recommendedSite = recommendedSite,
                 selectedTimestamp = selectedTimestamp,
                 onShowDateTimePicker = { showDatePicker = true },
@@ -227,14 +227,19 @@ fun InjectionLogScreen(
                 infusionValues = infusionValues,
                 onInfusionValuesChanged = { infusionValues = it },
                 onSave = {
-                    if (selectedMedicationId != 0L) {
-                        val med = medications.find { it.id == selectedMedicationId }
+                    // Require an existing ACTIVE medication. A stale or deleted selection must
+                    // not silently write a log against a missing medication (no FK enforces
+                    // this); the form disables Save when none is selected, so this is the
+                    // second line of defense. The dosage fallback uses the med's own dosage —
+                    // never a fabricated constant.
+                    val med = medications.find { it.id == selectedMedicationId && it.isActive }
+                    if (med != null) {
                         val isIv = administrationKind == AdministrationKind.IV_INFUSION
                         onSaveInjectionLog(
                             InjectionLogDraft(
                                 medicationId = selectedMedicationId,
                                 site = selectedSite,
-                                dosageGiven = dosageInput.ifBlank { med?.dosage ?: "40mg" },
+                                dosageGiven = dosageInput.ifBlank { med.dosage },
                                 lotNumber = lotNumberInput.ifBlank { null },
                                 notes = notesInput.ifBlank { null },
                                 painLevel = if (isIv) null else painLevelInput.toInt(),

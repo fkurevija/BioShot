@@ -124,7 +124,7 @@ fun InjectionLogInjectionForm(
                         )
                     }
                     Text(
-                        text = "You injected at ${selectedSite.name.replace("_", " ")} within your last 3 injections. Proper site rotation prevents tissue damage and ensures consistent absorption.",
+                        text = "You injected at ${selectedSite.name.replace("_", " ")} within your last ${recentSites.size} ${if (recentSites.size == 1) "injection" else "injections"}. Proper site rotation prevents tissue damage and ensures consistent absorption.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedButton(
@@ -321,8 +321,23 @@ fun InjectionLogInjectionForm(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Save stays disabled until a medication is actually selected — a silently dead
+        // button is worse than a visibly disabled one with a reason.
+        val canSave = medications.any { it.id == selectedMedicationId && it.isActive }
+        if (!canSave) {
+            Text(
+                text = if (medications.none { it.isActive }) {
+                    "No active medication — add or activate one before logging."
+                } else {
+                    "Select a medication before saving."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Button(
             onClick = { onSave() },
+            enabled = canSave,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,

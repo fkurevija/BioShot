@@ -29,7 +29,10 @@ fun EditInjectionLogDialog(
 ) {
     var dosage by remember { mutableStateOf(log.dosageGiven) }
     var lotNumber by remember { mutableStateOf(log.lotNumber ?: "") }
-    var painLevel by remember { mutableFloatStateOf((log.painLevel ?: 1).toFloat()) }
+    // Logs stored without a pain score (e.g. IV infusions) must keep it null: the edit
+    // dialog may not fabricate a clinical value the user never entered.
+    val recordedPainLevel = log.painLevel
+    var painLevel by remember { mutableFloatStateOf((recordedPainLevel ?: 1).toFloat()) }
     var notes by remember { mutableStateOf(log.notes ?: "") }
     var selectedSite by remember { mutableStateOf(log.site) }
     var selectedTimestamp by remember { mutableLongStateOf(log.timestamp) }
@@ -213,21 +216,23 @@ fun EditInjectionLogDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Slider(
-                        value = painLevel,
-                        onValueChange = { painLevel = it },
-                        valueRange = 0f..10f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "Pain: ${painLevel.toInt()}/10",
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                if (recordedPainLevel != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Slider(
+                            value = painLevel,
+                            onValueChange = { painLevel = it },
+                            valueRange = 0f..10f,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Pain: ${painLevel.toInt()}/10",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = notes,
@@ -247,7 +252,8 @@ fun EditInjectionLogDialog(
                             dosageGiven = dosage,
                             lotNumber = lotNumber.ifBlank { null },
                             notes = notes.ifBlank { null },
-                            painLevel = painLevel.toInt(),
+                            // Preserve null for logs that never recorded a pain score.
+                            painLevel = recordedPainLevel?.let { painLevel.toInt() },
                             site = selectedSite,
                             timestamp = selectedTimestamp
                         )

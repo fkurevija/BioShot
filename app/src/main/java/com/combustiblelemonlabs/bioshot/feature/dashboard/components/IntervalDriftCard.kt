@@ -18,8 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalLocale
 import com.combustiblelemonlabs.bioshot.core.schedule.IntervalDriftAnalyzer
-import java.util.Locale
 
 /**
  * Interval-drift insight card — surfaces the gap between actual between-dose intervals and the
@@ -33,6 +33,9 @@ fun IntervalDriftCard(
     modifier: Modifier = Modifier
 ) {
     if (drift == null) return // AS_NEEDED schedule — no interval to track against
+    // Observable locale read: Locale.getDefault() inside a composable trips the
+    // NonObservableLocale lint error (and would not recompose on locale change).
+    val locale = LocalLocale.current.platformLocale
     val (statusLabel, statusColor, statusDetail) = when (drift.status) {
         IntervalDriftAnalyzer.Status.INSUFFICIENT_DATA -> Triple(
             "Not enough data",
@@ -108,7 +111,7 @@ fun IntervalDriftCard(
                     ) {
                         Text(
                             text = "Average " +
-                                String.format(Locale.getDefault(), "%.1f", drift.averageIntervalDays) +
+                                String.format(locale, "%.1f", drift.averageIntervalDays) +
                                 "d interval · prescribed " + drift.prescribedDays + "d · " +
                                 signedDays(drift.averageDriftDays) + " drift",
                             style = MaterialTheme.typography.bodyMedium,
