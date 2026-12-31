@@ -25,6 +25,7 @@ import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderSc
 import com.combustiblelemonlabs.bioshot.BuildConfig
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,7 +41,7 @@ fun SettingsScreen(
     onRemindersChanged: (Boolean) -> Unit = {},
     onCustomRemindersChanged: (List<CustomReminder>) -> Unit = {},
     onReminderTimeChanged: (Int, Int) -> Unit = { _, _ -> },
-    onLoadDemoData: () -> Unit = {},
+    onLoadDemoData: suspend () -> String? = { null },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -445,12 +446,17 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     AssistChip(
                         onClick = {
-                            onLoadDemoData()
-                            Toast.makeText(
-                                context,
-                                "Demo data loaded — open your Dashboard to see it",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            // Await the seed, then report the ACTUAL outcome: the success
+                            // toast used to fire synchronously before the async seed even
+                            // started, and failures were never surfaced at all.
+                            scope.launch {
+                                val error = onLoadDemoData()
+                                Toast.makeText(
+                                    context,
+                                    error ?: "Demo data loaded — open your Dashboard to see it",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         label = { Text("Load demo data") },
                         leadingIcon = {

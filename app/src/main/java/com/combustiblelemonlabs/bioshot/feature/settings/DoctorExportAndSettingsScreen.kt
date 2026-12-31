@@ -39,7 +39,7 @@ fun DoctorExportAndSettingsScreen(
     onCheckDatabaseErrors: () -> Unit = {},
     onResetDatabase: () -> Unit = {},
     onDataImported: () -> Unit = {},
-    onLoadDemoData: () -> Unit = {},
+    onLoadDemoData: suspend () -> String? = { null },
 ) {
     val context = LocalContext.current
 

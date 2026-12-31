@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,6 +143,19 @@ fun BioShotNavGraph(
                     }
                     entry<Screen.MedicationSetupWizard> { key ->
                         val initialMedication = medications.firstOrNull { it.id == key.medicationId }
+                        // On process-death restore the first composition can precede Room's
+                        // first emission; composing the wizard then initializes it in add-mode
+                        // (rememberSaveable captures initial values once). Hold at a spinner
+                        // until the list has emitted, so the wizard initializes in the
+                        // correct mode.
+                        if (key.medicationId != null && initialMedication == null && medications.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
                         var pendingDraft by remember { mutableStateOf<MedicationDraft?>(null) }
                         // Id of the med being edited while a type-conflict dialog awaits confirmation.
                         var pendingEditId by remember { mutableStateOf<Long?>(null) }
@@ -285,6 +299,7 @@ fun BioShotNavGraph(
                                 }
                             )
                         }
+                        }
                     }
                     entry<Screen.InjectionLog> {
                         InjectionLogScreen(
@@ -340,7 +355,7 @@ fun BioShotNavGraph(
                             onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
                             onResetDatabase = { viewModel.resetDatabase() },
                             onDataImported = { viewModel.invalidateReminders() },
-                            onLoadDemoData = { viewModel.launchLoadDemoData() }
+                            onLoadDemoData = { viewModel.loadDemoData() }
                         )
                     }
                 }

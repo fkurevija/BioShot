@@ -200,15 +200,46 @@ class BioShotViewModelRobolectricTest {
         }
     }
 
+    @Test
+    fun `loadDemoData is idempotent and retires a pre-existing active biologic`() = runBlocking {
+        // One-active-per-type invariant + dedupe: seeding twice must not stack demo meds,
+        // and an existing active biologic must be retired rather than left competing.
+        val viewModel = BioShotViewModel(context.applicationContext as Application, null, BioShotDatabase.TEST_IN_MEMORY_DB)
+        val medicationCollector = launch { viewModel.medications.collect { } }
+        try {
+            viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
+            waitFor(viewModel.medications) { it.size == 1 }
+
+            // Fire-and-forget, mirroring the seeding test above: an awaited multi-insert
+            // wedges Room's query executor under Robolectric.
+            launch { viewModel.loadDemoData() }
+            val meds = waitFor(viewModel.medications) { list -> list.size == 2 }
+            val demo = meds.single { it.name == "Humira (demo)" }
+            assertTrue(demo.isActive)
+            // The pre-existing active biologic was retired by the seed.
+            assertFalse(meds.single { it.name == "Humira" }.isActive)
+            assertEquals(1, meds.count { it.isActive })
+
+            // Second tap: idempotent — reports "already loaded", adds nothing. The dedupe
+            // path performs a single read, so awaiting it inline is safe here.
+            val secondResult = viewModel.loadDemoData()
+            assertNotNull(secondResult)
+            assertEquals(2, viewModel.getMedicationsNow().size)
+        } finally {
+            medicationCollector.cancel()
+        }
+    }
+
 
     @Test
     fun `replaceActiveMedication deactivates the old med and inserts the replacement atomically`() = runBlocking {
         val viewModel = viewModel()
         // Assert against the database (what the @Transaction commits to) instead of the
         // medications Flow. Known intermittent flake (shelved): under heavy full-suite Robolectric
-        // load the DB write/query can stall >60s — a harness-level block, not a product bug. It
-        // passes in isolation, atomicity is SQLite-guaranteed, and a real regression would fail
-        // every run rather than occasionally, so a timeout here is a false negative.
+        // load the DB write/query can stall long enough to exhaust this test's 10s waitForDb
+        // timeout — a harness-level block, not a product bug. It passes in isolation, atomicity
+        // is SQLite-guaranteed, and a real regression would fail every run rather than
+        // occasionally, so a timeout here is a false negative.
         viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
         val old = waitForDb({ viewModel.getMedicationsNow() }) { it.size == 1 }.single()
 

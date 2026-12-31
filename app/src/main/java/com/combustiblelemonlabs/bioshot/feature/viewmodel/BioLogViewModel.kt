@@ -1,6 +1,7 @@
 package com.combustiblelemonlabs.bioshot.feature.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
@@ -78,9 +80,6 @@ class BioShotViewModel(
 
     private var database: BioShotDatabase? = null
     private val repositories = MutableStateFlow<Repositories?>(null)
-
-    private val _demoDataError = MutableStateFlow<String?>(null)
-    val demoDataError: StateFlow<String?> = _demoDataError.asStateFlow()
 
     val settingsRepository = SettingsRepository(appContext)
 
@@ -144,7 +143,12 @@ class BioShotViewModel(
      */
     fun seedDrugCatalog() {
         viewModelScope.launch {
-            database?.let { DrugSeeder.seedIfEmpty(it) }
+            val db = database ?: return@launch
+            // Seeding failure must never crash the app: an empty catalog is safe (unlinked
+            // medications fall back to the policy default half-life). DrugSeeder releases its
+            // once-per-process guard on failure, so the next launch retries.
+            runCatching { DrugSeeder.seedIfEmpty(db) }
+                .onFailure { Log.e("BioShot", "Drug catalog seeding failed", it) }
         }
     }
 
@@ -161,6 +165,8 @@ class BioShotViewModel(
             BioShotDatabase.recreateTestDatabase(appContext, dbName)
         }
         initDatabaseAndRepositories()
+        // The recreated database has an empty catalog; let the seeder run again next launch.
+        DrugSeeder.reset()
         invalidateReminders()
     }
 
@@ -230,11 +236,15 @@ class BioShotViewModel(
     // Auto-select first ACTIVE medication when list loads and nothing is selected yet
     init {
         viewModelScope.launch {
-            // Wait for a list with at least one active medication, then select it.
-            // Using first {} instead of collect {} stops the collector after selection,
-            // allowing the medications flow to go cold when no UI is observing it.
-            val meds = medications.first { list -> list.any { it.isActive } }
-            if (_selectedMedicationId.value == 0L) {
+            // Wait (bounded) for a list with at least one active medication, then select it.
+            // The bound matters: with only inactive medications `first {}` would never
+            // complete, keeping the Room-backed flow subscribed for the ViewModel's whole
+            // lifetime. On timeout the collector is released; the user picks from the
+            // dropdown instead, and a later activation re-arms nothing (selection stays 0).
+            val meds = withTimeoutOrNull(AUTO_SELECT_TIMEOUT_MS) {
+                medications.first { list -> list.any { it.isActive } }
+            }
+            if (meds != null && _selectedMedicationId.value == 0L) {
                 val firstActive = meds.first { it.isActive }
                 _selectedMedicationId.value = firstActive.id
             }
@@ -352,6 +362,11 @@ class BioShotViewModel(
     fun deleteMedication(medication: MedicationEntity) {
         viewModelScope.launch {
             repositories.value?.medication?.deleteMedication(medication)
+            // The form's save guard only checks that an id is set; a stale selection would
+            // silently write injection logs against a deleted medication (no FK enforces it).
+            if (_selectedMedicationId.value == medication.id) {
+                _selectedMedicationId.value = 0L
+            }
             invalidateReminders()
         }
     }
@@ -467,86 +482,112 @@ class BioShotViewModel(
      * (lands the interval-drift card in RUNNING_SHORT), and weight logs linked to the three
      * most recent injections — so the dashboard cards render meaningful data immediately.
      *
-     * Strictly additive: existing rows are never wiped or modified. Goes through the
-     * repositories/DAOs (no raw SQL) so enum/FK storage and generated row ids are handled
-     * by Room; the insert methods return the generated row Longs used to link child rows.
+     * Strictly additive: existing rows are never wiped or modified. Enforces the
+     * one-active-per-type invariant (the same one the wizard and [activateMedicationExclusively]
+     * enforce) by retiring any existing active biologic before the demo med goes active, and
+     * is idempotent: a second tap adds nothing.
+     *
+     * Goes through the repositories/DAOs (no raw SQL) so enum/FK storage and generated row ids
+     * are handled by Room; the insert methods return the generated row Longs used to link
+     * child rows.
+     *
+     * @return null on success, or a human-readable message for the caller to surface.
      */
-    suspend fun loadDemoData() {
-        try {
-            val db = database ?: return
-            val repos = repositories.value ?: return
-            val now = System.currentTimeMillis()
-            val dayMs = TimeUnit.DAYS.toMillis(1)
-
-            // Single transaction: atomic seeding AND collapses the 13 writes into one DB
-            // operation so Room's IO threads can't race the file open under Robolectric
-            // (the SQLITE_CANTOPEN code-14 burst that starved this test).
-            db.withTransaction {
-                val medicationId = repos.medication.insertMedication(
-                    MedicationEntity(
-                        name = "Humira (demo)",
-                        dosage = "40mg",
-                        frequency = ScheduleType.CUSTOM,
-                        customIntervalDays = 56,
-                        deviceType = DeviceType.PEN,
-                        notes = "Demo medication seeded for dashboard preview.",
-                        medicationType = "biologic",
-                        isActive = true,
-                    )
-                )
-
-                // Six logs, oldest → newest. Consecutive gaps (days): 56, 56, 54, 52, 50 —
-                // a mild shortening trend (average 53.6 vs prescribed 56 → RUNNING_SHORT).
-                // The newest log sits ~12 days ago so the hero countdown and
-                // interval-progress have a live, partially-elapsed interval to render.
-                val daysAgo = longArrayOf(280, 224, 168, 114, 62, 12)
-                val sites = listOf(
-                    InjectionSite.ABDOMEN_LEFT,
-                    InjectionSite.ABDOMEN_RIGHT,
-                    InjectionSite.THIGH_LEFT,
-                    InjectionSite.THIGH_RIGHT,
-                    InjectionSite.ARM_LEFT,
-                    InjectionSite.BUTTOCK_LEFT,
-                )
-                val injectionIds = daysAgo.mapIndexed { index, days ->
-                    repos.injectionLog.insertInjectionLog(
-                        InjectionLogEntity(
-                            medicationId = medicationId,
-                            timestamp = now - days * dayMs,
-                            site = sites[index],
-                            dosageGiven = "40mg",
-                            notes = "Demo injection log.",
-                            painLevel = 2,
-                            sideEffects = emptyList(),
-                        )
-                    )
-                }
-
-                // Weight logs linked to the three most recent injections (FK injectionLogId),
-                // each timestamped the day after its injection, so the weight tracker and
-                // weight-by-dose-step views have data tied to real dose events.
-                val demoWeights = listOf(183.2 to 21.4, 182.6 to 21.1, 181.9 to 20.8)
-                injectionIds.takeLast(demoWeights.size).forEachIndexed { offset, logId ->
-                    val (weight, bodyFat) = demoWeights[offset]
-                    val logTimestamp = repos.injectionLog.getInjectionLogById(logId)?.timestamp ?: now
-                    repos.weight.insertWeightLog(
-                        WeightLogEntity(
-                            timestamp = logTimestamp + dayMs,
-                            weight = weight,
-                            unit = "lbs",
-                            bodyFatPercentage = bodyFat,
-                            notes = "Demo weight log.",
-                            injectionLogId = logId,
-                        )
-                    )
-                }
+    suspend fun loadDemoData(): String? {
+        val db = database
+        val repos = repositories.value
+        if (db == null || repos == null) return "Database is not available"
+        return try {
+            val alreadySeeded = repos.medication.getAllMedicationsList()
+                .any { it.name == DEMO_MEDICATION_NAME }
+            if (alreadySeeded) {
+                "Demo data is already loaded — nothing was added."
+            } else {
+                seedDemoRows(db, repos)
+                invalidateReminders()
+                null
             }
-
-            invalidateReminders()
         } catch (e: Throwable) {
-            _demoDataError.value = e.message ?: e.toString()
+            e.message ?: e.toString()
         }
     }
 
-    fun launchLoadDemoData() = viewModelScope.launch { loadDemoData() }
+    private suspend fun seedDemoRows(db: BioShotDatabase, repos: Repositories) {
+        val now = System.currentTimeMillis()
+        val dayMs = TimeUnit.DAYS.toMillis(1)
+
+        // Single transaction: atomic seeding AND collapses the writes into one DB
+        // operation so Room's IO threads can't race the file open under Robolectric
+        // (the SQLITE_CANTOPEN code-14 burst that starved this test).
+        db.withTransaction {
+            val demoMedication = MedicationEntity(
+                name = DEMO_MEDICATION_NAME,
+                dosage = "40mg",
+                frequency = ScheduleType.CUSTOM,
+                customIntervalDays = 56,
+                deviceType = DeviceType.PEN,
+                notes = "Demo medication seeded for dashboard preview.",
+                medicationType = "biologic",
+                isActive = true,
+            )
+            val medicationId = repos.medication.insertMedication(demoMedication)
+            // One active med per type: deactivates any other active biologic and activates
+            // this one in a single @Transaction, from targeted UPDATE statements.
+            repos.medication.activateMedicationExclusively(demoMedication.copy(id = medicationId))
+
+            // Six logs, oldest → newest. Consecutive gaps (days): 56, 56, 54, 52, 50 —
+            // a mild shortening trend (average 53.6 vs prescribed 56 → RUNNING_SHORT).
+            // The newest log sits ~12 days ago so the hero countdown and
+            // interval-progress have a live, partially-elapsed interval to render.
+            val daysAgo = longArrayOf(280, 224, 168, 114, 62, 12)
+            val sites = listOf(
+                InjectionSite.ABDOMEN_LEFT,
+                InjectionSite.ABDOMEN_RIGHT,
+                InjectionSite.THIGH_LEFT,
+                InjectionSite.THIGH_RIGHT,
+                InjectionSite.ARM_LEFT,
+                InjectionSite.BUTTOCK_LEFT,
+            )
+            val injectionIds = daysAgo.mapIndexed { index, days ->
+                repos.injectionLog.insertInjectionLog(
+                    InjectionLogEntity(
+                        medicationId = medicationId,
+                        timestamp = now - days * dayMs,
+                        site = sites[index],
+                        dosageGiven = "40mg",
+                        notes = "Demo injection log.",
+                        painLevel = 2,
+                        sideEffects = emptyList(),
+                    )
+                )
+            }
+
+            // Weight logs linked to the three most recent injections (FK injectionLogId),
+            // each timestamped the day after its injection, so the weight tracker and
+            // weight-by-dose-step views have data tied to real dose events.
+            val demoWeights = listOf(183.2 to 21.4, 182.6 to 21.1, 181.9 to 20.8)
+            injectionIds.takeLast(demoWeights.size).forEachIndexed { offset, logId ->
+                val (weight, bodyFat) = demoWeights[offset]
+                val logTimestamp = repos.injectionLog.getInjectionLogById(logId)?.timestamp ?: now
+                repos.weight.insertWeightLog(
+                    WeightLogEntity(
+                        timestamp = logTimestamp + dayMs,
+                        weight = weight,
+                        unit = "lbs",
+                        bodyFatPercentage = bodyFat,
+                        notes = "Demo weight log.",
+                        injectionLogId = logId,
+                    )
+                )
+            }
+        }
+    }
+
+    private companion object {
+        /** Upper bound on the init auto-select wait; see the init block for why it is bounded. */
+        const val AUTO_SELECT_TIMEOUT_MS = 30_000L
+
+        /** Name of the demo medication seeded by [loadDemoData]; also its idempotency key. */
+        const val DEMO_MEDICATION_NAME = "Humira (demo)"
+    }
 }
