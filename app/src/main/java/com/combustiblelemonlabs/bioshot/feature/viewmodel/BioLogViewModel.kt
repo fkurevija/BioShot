@@ -264,6 +264,11 @@ class BioShotViewModel(
         .flatMapLatest { it?.drug?.getAllDrugs() ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Direct read of the committed medication rows (bypasses the Flow), so tests can assert on
+     *  database state without depending on Flow re-emission timing. */
+    suspend fun getMedicationsNow(): List<MedicationEntity> =
+        repositories.value?.medication?.getAllMedicationsList() ?: emptyList()
+
     fun insertMedication(
         name: String,
         dosage: String,

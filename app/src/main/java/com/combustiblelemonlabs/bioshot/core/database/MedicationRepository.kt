@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.Flow
 
 interface MedicationRepository {
     fun getAllMedications(): Flow<List<MedicationEntity>>
+
+    /** Direct (non-Flow) read of the current medication rows — the committed DB state. */
+    suspend fun getAllMedicationsList(): List<MedicationEntity>
     suspend fun getMedicationById(medicationId: Long): MedicationEntity?
     suspend fun insertMedication(medication: MedicationEntity): Long
     suspend fun updateMedication(medication: MedicationEntity)
@@ -30,6 +33,7 @@ class DefaultMedicationRepository(
     private val medicationDao: MedicationDao
 ) : MedicationRepository {
     override fun getAllMedications(): Flow<List<MedicationEntity>> = medicationDao.getAllMedications()
+    override suspend fun getAllMedicationsList(): List<MedicationEntity> = medicationDao.getAllMedicationsList()
     override suspend fun getMedicationById(medicationId: Long): MedicationEntity? = medicationDao.getMedicationById(medicationId)
     override suspend fun insertMedication(medication: MedicationEntity): Long = medicationDao.insertMedication(medication)
     override suspend fun updateMedication(medication: MedicationEntity) = medicationDao.updateMedication(medication)

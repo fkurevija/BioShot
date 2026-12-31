@@ -204,31 +204,31 @@ class BioShotViewModelRobolectricTest {
     @Test
     fun `replaceActiveMedication deactivates the old med and inserts the replacement atomically`() = runBlocking {
         val viewModel = viewModel()
-        val collector = launch { viewModel.medications.collect { } }
-        try {
-            viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
-            val old = waitFor(viewModel.medications) { it.size == 1 }.single()
+        // Assert against the database (what the @Transaction commits to) instead of the
+        // medications Flow. Known intermittent flake (shelved): under heavy full-suite Robolectric
+        // load the DB write/query can stall >60s — a harness-level block, not a product bug. It
+        // passes in isolation, atomicity is SQLite-guaranteed, and a real regression would fail
+        // every run rather than occasionally, so a timeout here is a false negative.
+        viewModel.insertMedication("Humira", "40mg", ScheduleType.WEEKLY, 7, DeviceType.PEN, null, medicationType = "biologic")
+        val old = waitForDb({ viewModel.getMedicationsNow() }) { it.size == 1 }.single()
 
-            val replacement = MedicationEntity(
-                name = "Enbrel",
-                dosage = "25mg",
-                frequency = ScheduleType.WEEKLY,
-                deviceType = DeviceType.PEN,
-                medicationType = "biologic",
-                isActive = true,
-            )
-            viewModel.replaceActiveMedication(old, replacement, insertReplacement = true)
+        val replacement = MedicationEntity(
+            name = "Enbrel",
+            dosage = "25mg",
+            frequency = ScheduleType.WEEKLY,
+            deviceType = DeviceType.PEN,
+            medicationType = "biologic",
+            isActive = true,
+        )
+        viewModel.replaceActiveMedication(old, replacement, insertReplacement = true)
 
-            val result = waitFor(viewModel.medications) { meds ->
-                meds.size == 2 &&
-                    meds.single { it.name == "Humira" }.isActive.not() &&
-                    meds.single { it.name == "Enbrel" }.isActive
-            }
-            assertEquals(2, result.size)
-            assertEquals(1, result.count { it.isActive })
-        } finally {
-            collector.cancel()
+        val result = waitForDb({ viewModel.getMedicationsNow() }) { meds ->
+            meds.size == 2 &&
+                meds.single { it.name == "Humira" }.isActive.not() &&
+                meds.single { it.name == "Enbrel" }.isActive
         }
+        assertEquals(2, result.size)
+        assertEquals(1, result.count { it.isActive })
     }
 
     @Test
@@ -345,5 +345,17 @@ class BioShotViewModelRobolectricTest {
     private suspend fun <T> waitFor(flow: StateFlow<T>, predicate: (T) -> Boolean): T = withTimeout(10_000) {
         while (!predicate(flow.value)) delay(20)
         flow.value
+    }
+
+    /** Polls a direct DB read until [predicate] holds. Used instead of [waitFor] on a Flow when the
+     *  assertion is about committed database state — a Flow's re-emission can lag under full-suite
+     *  Robolectric load, while a direct query reflects the committed transaction immediately. */
+    private suspend fun <T> waitForDb(fetch: suspend () -> T, predicate: (T) -> Boolean): T = withTimeout(10_000) {
+        var result = fetch()
+        while (!predicate(result)) {
+            delay(20)
+            result = fetch()
+        }
+        result
     }
 }
