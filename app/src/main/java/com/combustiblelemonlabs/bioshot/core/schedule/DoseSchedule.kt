@@ -12,7 +12,15 @@ import java.util.concurrent.TimeUnit
  */
 object DoseSchedule {
 
-    /** Interval in days for a schedule. CUSTOM is returned verbatim; callers validate it. */
+    /**
+     * Interval in days for a schedule. CUSTOM is returned verbatim; callers validate it.
+     *
+     * MONTHLY -> 30 is a deliberate approximation: [ScheduleEngine] advances MONTHLY doses by
+     * Calendar.MONTH (28-31 real days), so exact calendar-month dosing shows up to ±2d of
+     * apparent drift against this scalar baseline. That error is absorbed by
+     * [IntervalDriftAnalyzer.ON_TRACK_TOLERANCE_DAYS]; a scalar interval cannot be
+     * calendar-aware, and the two engines disagreeing on "a month" is accepted by design.
+     */
     fun intervalDays(scheduleType: ScheduleType, customIntervalDays: Int): Int = when (scheduleType) {
         ScheduleType.DAILY -> 1
         ScheduleType.WEEKLY -> 7

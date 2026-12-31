@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -127,6 +128,73 @@ class BackupCoordinatorRobolectricTest {
         assertEquals(2, rows.size)
         assertEquals("Imported", rows.first { it.id != 42L }.name)
         assertEquals("Humira", rows.first { it.id == 42L }.name)
+    }
+
+    @Test
+    fun `merge import remaps foreign keys to the newly inserted parent ids`() = runTest {
+        // Source-style backup: drug 5, medication 1 -> drug 5, log 2 -> med 1,
+        // symptom 3 + weight 4 -> log 2. The target already holds an unrelated
+        // medication (id 42); keeping the backup's ids would dangle or collide.
+        database.medicationDao().insertMedication(medication())
+        val backup = """{"schemaVersion":7,"tables":{
+            "drugs":[{"id":5,"name":"Humira","genericName":"adalimumab"}],
+            "medications":[{"id":1,"name":"Imported","dosage":"40mg","frequency":"WEEKLY","deviceType":"PEN","drugId":5}],
+            "injection_logs":[{"id":2,"medicationId":1,"timestamp":2000,"site":"ABDOMEN_LEFT","dosageGiven":"40mg"}],
+            "symptom_entries":[{"id":3,"timestamp":3000,"severity":5,"symptomName":"Flare","injectionLogId":2}],
+            "weight_logs":[{"id":4,"timestamp":4000,"weight":180.5,"unit":"lbs","injectionLogId":2}]}}"""
+
+        val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.MERGE)
+        assertTrue(result.isSuccess)
+
+        val importedDrug = database.drugDao().getAllDrugsList().single { it.name == "Humira" }
+        val importedMed = database.medicationDao().getAllMedicationsList().single { it.name == "Imported" }
+        assertNotEquals(42L, importedMed.id)
+        // drugId points at the freshly imported drug, not the backup's id 5.
+        assertEquals(importedDrug.id, importedMed.drugId)
+        val importedLog = database.injectionLogDao().getAllInjectionLogsList().single()
+        assertEquals(importedMed.id, importedLog.medicationId)
+        val importedSymptom = database.symptomDao().getAllSymptomEntriesList().single()
+        assertEquals(importedLog.id, importedSymptom.injectionLogId)
+        val importedWeight = database.weightDao().getAllWeightLogsList().single()
+        assertEquals(importedLog.id, importedWeight.injectionLogId)
+    }
+
+    @Test
+    fun `merge import skips a log whose medication did not import`() = runTest {
+        // A log referencing a medication absent from the backup cannot be attributed
+        // safely: importing it with the stale id would misattribute it to whatever
+        // medication happens to hold that id in the target. Skip it instead; the row
+        // remains recoverable from the backup file.
+        val backup = """{"schemaVersion":7,"tables":{
+            "medications":[],
+            "injection_logs":[{"id":2,"medicationId":1,"timestamp":2000,"site":"ABDOMEN_LEFT","dosageGiven":"40mg"}],
+            "symptom_entries":[],"weight_logs":[]}}"""
+
+        val result = BackupCoordinator.importJson(context, backup, BackupCoordinator.ConflictStrategy.MERGE)
+        assertTrue(result.isSuccess)
+        assertTrue(database.injectionLogDao().getAllInjectionLogsList().isEmpty())
+    }
+
+    @Test
+    fun `raw pre-migration snapshot decodes back through importJson`() = runTest {
+        // The migration safety backup must be restorable: exportRawTable writes
+        // storage-aware JSON types (numbers, booleans, nested arrays), so importJson's
+        // strict entity decode accepts it. Stringifying every value (the old behavior)
+        // produced a file no import could read.
+        seedRows()
+        val raw = BackupCoordinator.backupBeforeMigration(context, 7).getOrThrow()
+
+        database.medicationDao().deleteAllMedications()
+        database.injectionLogDao().deleteAllInjectionLogs()
+        database.symptomDao().deleteAllSymptomEntries()
+        database.weightDao().deleteAllWeightLogs()
+
+        val result = BackupCoordinator.importJson(context, raw.readText(), BackupCoordinator.ConflictStrategy.OVERWRITE)
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(medication()), database.medicationDao().getAllMedicationsList())
+        assertEquals(listOf(log()), database.injectionLogDao().getAllInjectionLogsList())
+        assertEquals(listOf(symptom()), database.symptomDao().getAllSymptomEntriesList())
+        assertEquals(listOf(weight()), database.weightDao().getAllWeightLogsList())
     }
 
     @Test

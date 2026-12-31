@@ -91,7 +91,7 @@ class MigrationAndBackupRobolectricTest {
     }
 
     @Test
-    fun `backupBeforeMigrationKeepsAllFourTablesAndPrecedesMigration`() {
+    fun `backupBeforeMigrationKeepsAllFiveTablesAndPrecedesMigration`() {
         seedDatabase(1, V1_HASH, legacyColumns = true, customInterval = false, weightTable = false)
         val backupDir = context.getExternalFilesDir(null)?.let { java.io.File(it, "bioshot_backups") }
             ?: java.io.File(context.filesDir, "bioshot_backups")
@@ -107,6 +107,9 @@ class MigrationAndBackupRobolectricTest {
         assertTrue(text.contains("\"injection_logs\""))
         assertTrue(text.contains("\"symptom_entries\""))
         assertTrue(text.contains("\"weight_logs\""))
+        // v1 predates the drugs table: the tableExists guard exports it as an empty
+        // array, so the key is present and the snapshot stays decodable.
+        assertTrue(text.contains("\"drugs\""))
         assertTrue(text.contains("Humira"))
 
         // Opening the legacy DB must itself produce a verified backup before migrating.
@@ -437,8 +440,10 @@ class MigrationAndBackupRobolectricTest {
         assertEquals(1, runBlocking { db.injectionLogDao().getAllInjectionLogsList() }.size)
         assertEquals(1, runBlocking { db.symptomDao().getAllSymptomEntriesList() }.size)
 
-        // Room completed the migration lifecycle: version advanced to v7
+        // Room completed the migration lifecycle: version AND identity hash advanced to v7
+        // (the 5->6->7 test asserts the hash too; the 6->7 test must not lag behind).
         assertEquals(7, schemaVersion())
+        assertEquals(V7_HASH, identityHash())
 
         // The new columns are fully functional: IV infusion fields round trip
         val infusionLogId = runBlocking {

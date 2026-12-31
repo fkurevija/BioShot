@@ -32,8 +32,14 @@ abstract class BioShotDatabase : RoomDatabase() {
     abstract fun drugDao(): DrugDao
 
     companion object {
-        /** Sentinel [dbName]: [buildDatabase] returns a fresh in-memory database instead of a
-         *  file. Tests use it to sidestep Robolectric file-open failures (SQLITE_CANTOPEN). */
+        /**
+         * Sentinel [dbName]: [buildDatabase] returns a fresh in-memory database instead of a
+         * file. Tests use it to sidestep Robolectric file-open failures (SQLITE_CANTOPEN).
+         *
+         * TEST-ONLY hook — the sentinel branch deliberately skips migrations and the migration
+         * backup gate, so a production caller passing this name would silently get an ephemeral
+         * unmigrated database. Production code must always use [BackupCoordinator.DB_NAME].
+         */
         const val TEST_IN_MEMORY_DB = "bioshot-test-in-memory"
 
         @Volatile
@@ -56,8 +62,11 @@ abstract class BioShotDatabase : RoomDatabase() {
                     return Room.inMemoryDatabaseBuilder(context, BioShotDatabase::class.java).build()
                 }
                 // A verified backup is a precondition for migration, not a best-effort side effect.
+                // Any version mismatch (not just an upgrade) gets a snapshot first: a device whose
+                // database sits AHEAD of this build (downgrade from a sideloaded future version)
+                // cannot be opened by Room at all, and the snapshot is the only recovery path.
                 val currentVersion = getExistingDatabaseVersion(context, dbName)
-                if (currentVersion > 0 && currentVersion < DatabaseSchema.VERSION) {
+                if (currentVersion > 0 && currentVersion != DatabaseSchema.VERSION) {
                     BackupCoordinator.backupBeforeMigration(context, currentVersion).getOrThrow()
                 }
                 return Room.databaseBuilder(

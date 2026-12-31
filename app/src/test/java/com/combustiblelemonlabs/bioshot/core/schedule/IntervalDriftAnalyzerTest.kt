@@ -100,4 +100,48 @@ class IntervalDriftAnalyzerTest {
         assertEquals(56, result?.latestIntervalDays)
         assertEquals(IntervalDriftAnalyzer.Status.ON_TRACK, result?.status)
     }
+
+    @Test
+    fun `zero logs yields insufficient data`() {
+        val result = IntervalDriftAnalyzer.analyze(emptyList(), med())
+        assertEquals(IntervalDriftAnalyzer.Status.INSUFFICIENT_DATA, result?.status)
+        assertEquals(0, result?.completedIntervals)
+        assertEquals(56, result?.prescribedDays)
+    }
+
+    @Test
+    fun `duplicate timestamps produce a zero-day interval`() {
+        // Two doses at the same instant: pathological but loggable, and must not
+        // divide by zero or crash the analyzer.
+        val logs = listOf(
+            InjectionLogEntity(medicationId = 1, timestamp = base, site = InjectionSite.ABDOMEN_LEFT, dosageGiven = "40mg"),
+            InjectionLogEntity(medicationId = 1, timestamp = base, site = InjectionSite.ABDOMEN_RIGHT, dosageGiven = "40mg"),
+        )
+        val result = IntervalDriftAnalyzer.analyze(logs, med())
+        assertEquals(1, result?.completedIntervals)
+        assertEquals(0, result?.latestIntervalDays)
+        assertEquals(-56, result?.latestDriftDays)
+        assertEquals(IntervalDriftAnalyzer.Status.RUNNING_SHORT, result?.status)
+    }
+
+    @Test
+    fun `intervals round to the nearest day instead of truncating`() {
+        // 58.6d + 57.6d intervals: rounding gives 59 + 58 (average 58.5, drift +2.5 ->
+        // RUNNING_LONG); the old truncation gave 58 + 57 (average 57.5, ON_TRACK) — a
+        // status flip caused purely by the measurement.
+        val dayMs = TimeUnit.DAYS.toMillis(1)
+        val t0 = base - 120 * dayMs
+        val t1 = t0 + (dayMs * 586) / 10
+        val t2 = t1 + (dayMs * 576) / 10
+        val logs = listOf(
+            InjectionLogEntity(medicationId = 1, timestamp = t0, site = InjectionSite.ABDOMEN_LEFT, dosageGiven = "40mg"),
+            InjectionLogEntity(medicationId = 1, timestamp = t1, site = InjectionSite.ABDOMEN_LEFT, dosageGiven = "40mg"),
+            InjectionLogEntity(medicationId = 1, timestamp = t2, site = InjectionSite.ABDOMEN_LEFT, dosageGiven = "40mg"),
+        )
+        val result = IntervalDriftAnalyzer.analyze(logs, med())
+        assertEquals(IntervalDriftAnalyzer.Status.RUNNING_LONG, result?.status)
+        assertEquals(2, result?.completedIntervals)
+        assertEquals(58, result?.latestIntervalDays)
+        assertEquals(2, result?.latestDriftDays)
+    }
 }

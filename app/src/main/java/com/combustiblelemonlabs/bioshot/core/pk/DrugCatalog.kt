@@ -75,16 +75,16 @@ object DrugCatalog {
         DrugEntity(
             name = "Enbrel",
             genericName = "etanercept",
-            halfLifeHours = 96.0,
+            halfLifeHours = 102.0,
             route = AdministrationKind.SC_INJECTION,
-            pkSourceNote = "t½ ≈ 3-4 days. $SOURCE_PENDING_F",
+            pkSourceNote = "t½ ≈ 102 h mean (FDA label, ±30 h after 25 mg SC; EU SmPC ~70-80 h). $SOURCE_PENDING_F",
         ),
         DrugEntity(
             name = "Simponi",
             genericName = "golimumab",
-            halfLifeHours = 456.0,
+            halfLifeHours = 336.0,
             route = AdministrationKind.SC_INJECTION,
-            pkSourceNote = "t½ ≈ 19 days (SC maintenance). $SOURCE_PENDING_F",
+            pkSourceNote = "t½ ≈ 2 weeks (FDA label: median terminal half-life; EMA SmPC 12±3 days). $SOURCE_PENDING_F",
         ),
     )
 

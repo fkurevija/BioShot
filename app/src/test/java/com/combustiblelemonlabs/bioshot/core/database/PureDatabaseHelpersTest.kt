@@ -1,8 +1,10 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.core.model.SymptomKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -30,6 +32,27 @@ class PureDatabaseHelpersTest {
             assertEquals(schedule.name, stored)
             assertEquals(schedule, converters.toScheduleType(stored))
         }
+        AdministrationKind.entries.forEach { kind ->
+            val stored = converters.fromAdministrationKind(kind)
+            assertEquals(kind.name, stored)
+            assertEquals(kind, converters.toAdministrationKind(stored))
+        }
+        SymptomKind.entries.forEach { kind ->
+            val stored = converters.fromSymptomKind(kind)
+            assertEquals(kind.name, stored)
+            assertEquals(kind, converters.toSymptomKind(stored))
+        }
+    }
+
+    @Test
+    fun `every enum converter falls back to its default on corrupt stored values`() {
+        // One corrupt row must not crash every query on its table: Room's built-in
+        // valueOf converter would throw IllegalArgumentException instead of falling back.
+        assertEquals(InjectionSite.ABDOMEN_LEFT, converters.toInjectionSite("NOT_A_SITE"))
+        assertEquals(DeviceType.AUTO_INJECTOR, converters.toDeviceType("NOT_A_DEVICE"))
+        assertEquals(ScheduleType.AS_NEEDED, converters.toScheduleType("NOT_A_SCHEDULE"))
+        assertEquals(AdministrationKind.SC_INJECTION, converters.toAdministrationKind("NOT_A_KIND"))
+        assertEquals(SymptomKind.SYMPTOM, converters.toSymptomKind("NOT_A_KIND"))
     }
 
     @Test

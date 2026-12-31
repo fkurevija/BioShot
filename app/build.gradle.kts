@@ -46,6 +46,10 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Production code (e.g. Room type converters) logs corrupt stored values via
+        // android.util.Log; JVM unit tests get default return values instead of
+        // "Method not mocked" exceptions so the fallback paths stay testable.
+        unitTests.isReturnDefaultValues = true
         unitTests.all {
             // Robolectric requires opened JDK internals on Java 17+; the test JVM is JDK 27 here.
             it.jvmArgs(

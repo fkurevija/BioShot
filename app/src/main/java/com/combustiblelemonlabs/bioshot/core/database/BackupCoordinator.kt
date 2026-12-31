@@ -1,6 +1,7 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import kotlinx.serialization.json.Json
@@ -197,11 +198,41 @@ object BackupCoordinator {
                 drugs.forEach { db.drugDao().insertDrug(it) }
             }
             ConflictStrategy.MERGE -> {
-                medications.forEach { db.medicationDao().insertMedication(it.copy(id = 0L)) }
-                logs.forEach { db.injectionLogDao().insertInjectionLog(it.copy(id = 0L)) }
-                symptoms.forEach { db.symptomDao().insertSymptomEntry(it.copy(id = 0L)) }
-                weights.forEach { db.weightDao().insertWeightLog(it.copy(id = 0L)) }
-                drugs.forEach { db.drugDao().insertDrug(it.copy(id = 0L)) }
+                // Parents first, children rewritten with the freshly generated ids. The backup's
+                // drugId/medicationId/injectionLogId values point at the SOURCE database's rows;
+                // keeping them would leave every imported link dangling or — worse — colliding
+                // with an unrelated target row, attributing symptoms/weights to the wrong dose.
+                // A child whose parent didn't import gets a null link (safe degradation: the row
+                // stays, it just drops out of FK-joined analytics) — except injection logs, whose
+                // medicationId is non-null: such a log is skipped rather than misattributed, and
+                // remains recoverable from the backup file.
+                val drugIdMap = mutableMapOf<Long, Long>()
+                drugs.forEach { drug ->
+                    drugIdMap[drug.id] = db.drugDao().insertDrug(drug.copy(id = 0L))
+                }
+                val medicationIdMap = mutableMapOf<Long, Long>()
+                medications.forEach { med ->
+                    medicationIdMap[med.id] = db.medicationDao().insertMedication(
+                        med.copy(id = 0L, drugId = med.drugId?.let { drugIdMap[it] }),
+                    )
+                }
+                val logIdMap = mutableMapOf<Long, Long>()
+                logs.forEach { log ->
+                    val newMedicationId = medicationIdMap[log.medicationId] ?: return@forEach
+                    logIdMap[log.id] = db.injectionLogDao().insertInjectionLog(
+                        log.copy(id = 0L, medicationId = newMedicationId),
+                    )
+                }
+                symptoms.forEach { entry ->
+                    db.symptomDao().insertSymptomEntry(
+                        entry.copy(id = 0L, injectionLogId = entry.injectionLogId?.let { logIdMap[it] }),
+                    )
+                }
+                weights.forEach { log ->
+                    db.weightDao().insertWeightLog(
+                        log.copy(id = 0L, injectionLogId = log.injectionLogId?.let { logIdMap[it] }),
+                    )
+                }
             }
             ConflictStrategy.SKIP -> {
                 medications.forEach {
@@ -252,15 +283,48 @@ object BackupCoordinator {
         ).use { return it.moveToFirst() }
     }
 
+    /**
+     * Columns whose on-disk representation differs from the JSON shape [importJson] decodes:
+     * Boolean entity fields are stored as INTEGER 0/1 but decode from JSON booleans, and the
+     * List<String> converter columns are stored as JSON *text* but decode from JSON arrays.
+     * Anything stringified here would make the pre-migration safety backup unrestorable.
+     */
+    private val BOOLEAN_COLUMNS = mapOf(
+        "medications" to setOf("isActive", "isInitialLoadingDose"),
+    )
+
+    private val JSON_ARRAY_COLUMNS = mapOf(
+        "injection_logs" to setOf("sideEffects"),
+        "symptom_entries" to setOf("tags"),
+    )
+
+    /**
+     * Raw snapshot rows written with storage-aware JSON types (INTEGER -> number, REAL -> number,
+     * TEXT -> string, booleans -> true/false, converter JSON text -> nested arrays) so the file
+     * this produces is decodable by [importJson]. NULL columns are omitted; entity defaults fill
+     * them in on decode.
+     */
     private fun exportRawTable(db: SQLiteDatabase, table: String): JsonArray = buildJsonArray {
         if (!tableExists(db, table)) return@buildJsonArray
+        val booleanColumns = BOOLEAN_COLUMNS[table] ?: emptySet()
+        val jsonArrayColumns = JSON_ARRAY_COLUMNS[table] ?: emptySet()
         db.query(table, null, null, null, null, null, null).use { cursor ->
             while (cursor.moveToNext()) {
                 add(buildJsonObject {
                     for (i in 0 until cursor.columnCount) {
-                        if (!cursor.isNull(i)) {
-                            put(cursor.getColumnName(i), JsonPrimitive(cursor.getString(i)))
+                        if (cursor.isNull(i)) continue
+                        val name = cursor.getColumnName(i)
+                        val value = when {
+                            name in booleanColumns -> JsonPrimitive(cursor.getLong(i) != 0L)
+                            name in jsonArrayColumns -> json.parseToJsonElement(cursor.getString(i))
+                            // API 37 renamed the Cursor type constants (TYPE_* -> FIELD_TYPE_*);
+                            // the numeric values are unchanged (INTEGER=1, FLOAT=2), so these
+                            // comparisons are runtime-correct on every API level.
+                            cursor.getType(i) == Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(i))
+                            cursor.getType(i) == Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(cursor.getDouble(i))
+                            else -> JsonPrimitive(cursor.getString(i))
                         }
+                        put(name, value)
                     }
                 })
             }

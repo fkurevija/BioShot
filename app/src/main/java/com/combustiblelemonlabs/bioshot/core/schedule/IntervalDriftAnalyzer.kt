@@ -83,7 +83,10 @@ object IntervalDriftAnalyzer {
         }
 
         val intervalsDays = timestamps.zipWithNext { earlier, later ->
-            TimeUnit.MILLISECONDS.toDays(later - earlier).toInt()
+            // Round to the nearest day rather than truncating: truncation biases every
+            // interval downward by up to a full day, which can flip status near the
+            // on-track tolerance (e.g. a true 57.9d interval measured as 57d).
+            Math.round((later - earlier) / TimeUnit.DAYS.toMillis(1).toDouble()).toInt()
         }
         val averageInterval = intervalsDays.average()
         val averageDrift = averageInterval - prescribedDays
