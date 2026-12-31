@@ -75,12 +75,15 @@ object FhirReportExporter {
                         },
                     )
                     if (!lotNumber.isNullOrBlank()) {
+                        // Never fabricate a pain score that was never recorded (IV infusions
+                        // store null): the segment is omitted, exactly as in the PDF and card.
+                        val pain = painLevel?.let { ", Pain: $it/10" } ?: ""
                         put(
                             "note",
                             buildJsonArray {
                                 add(
                                     buildJsonObject {
-                                        put("text", "Lot: $lotNumber, Pain: ${painLevel ?: 0}/10")
+                                        put("text", "Lot: $lotNumber$pain")
                                     },
                                 )
                             },

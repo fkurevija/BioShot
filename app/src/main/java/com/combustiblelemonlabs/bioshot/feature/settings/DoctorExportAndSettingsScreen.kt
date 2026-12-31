@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.tooling.preview.Preview
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
@@ -23,6 +24,7 @@ fun DoctorExportAndSettingsScreen(
     medications: List<MedicationEntity>,
     injectionLogs: List<InjectionLogEntity>,
     symptomEntries: List<SymptomEntryEntity>,
+    drugs: List<DrugEntity> = emptyList(),
     modifier: Modifier = Modifier,
     forceDark: Boolean = false,
     remindersEnabled: Boolean = false,
@@ -37,6 +39,9 @@ fun DoctorExportAndSettingsScreen(
     onCheckDatabaseErrors: () -> Unit = {},
     onResetDatabase: () -> Unit = {},
     onDataImported: () -> Unit = {},
+    // Non-null default: a caller that forgets to wire the callback gets an honest toast
+    // instead of the "success" message (null is the success sentinel).
+    onLoadDemoData: suspend () -> String? = { "Demo seeding is not available" },
 ) {
     val context = LocalContext.current
 
@@ -67,6 +72,7 @@ fun DoctorExportAndSettingsScreen(
                 medications = medications,
                 injectionLogs = injectionLogs,
                 symptomEntries = symptomEntries,
+                drugs = drugs,
             )
 
             // Settings Section
@@ -88,6 +94,7 @@ fun DoctorExportAndSettingsScreen(
                 onRemindersChanged = onRemindersChanged,
                 onCustomRemindersChanged = onCustomRemindersChanged,
                 onReminderTimeChanged = onReminderTimeChanged,
+                onLoadDemoData = onLoadDemoData,
             )
 
             BackupImportScreen(

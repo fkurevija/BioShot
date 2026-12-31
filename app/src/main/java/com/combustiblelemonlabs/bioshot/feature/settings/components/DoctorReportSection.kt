@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
@@ -25,7 +26,8 @@ fun DoctorReportSection(
     medications: List<MedicationEntity>,
     injectionLogs: List<InjectionLogEntity>,
     symptomEntries: List<SymptomEntryEntity>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    drugs: List<DrugEntity> = emptyList()
 ) {
     val context = LocalContext.current
 
@@ -42,7 +44,10 @@ fun DoctorReportSection(
         }
         injectionLogs.forEach { l ->
             val dateStr = dateFormat.format(Date(l.timestamp))
-            sb.append("- Date: $dateStr | Site: ${l.site.name} | Dosage: ${l.dosageGiven} | Pain: ${l.painLevel ?: 0}/10 | Lot: ${l.lotNumber ?: "N/A"}\n")
+            // Never fabricate a pain score that was never recorded (IV infusions store
+            // null): the segment is omitted, exactly as in the PDF and log card.
+            val pain = l.painLevel?.let { " | Pain: $it/10" } ?: ""
+            sb.append("- Date: $dateStr | Site: ${l.site.name} | Dosage: ${l.dosageGiven}$pain | Lot: ${l.lotNumber ?: "N/A"}\n")
         }
         sb.append("\n--- SYMPTOM DIARY ---\n")
         symptomEntries.forEach { s ->
@@ -99,7 +104,7 @@ fun DoctorReportSection(
 
                 Button(
                     onClick = {
-                        val pdfUri = PdfReportExporter.generatePdfReport(context, medications, injectionLogs, symptomEntries)
+                        val pdfUri = PdfReportExporter.generatePdfReport(context, medications, injectionLogs, symptomEntries, drugs)
                         if (pdfUri != null) {
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND

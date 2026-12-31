@@ -32,6 +32,16 @@ abstract class BioShotDatabase : RoomDatabase() {
     abstract fun drugDao(): DrugDao
 
     companion object {
+        /**
+         * Sentinel [dbName]: [buildDatabase] returns a fresh in-memory database instead of a
+         * file. Tests use it to sidestep Robolectric file-open failures (SQLITE_CANTOPEN).
+         *
+         * TEST-ONLY hook — the sentinel branch deliberately skips migrations and the migration
+         * backup gate, so a production caller passing this name would silently get an ephemeral
+         * unmigrated database. Production code must always use [BackupCoordinator.DB_NAME].
+         */
+        const val TEST_IN_MEMORY_DB = "bioshot-test-in-memory"
+
         @Volatile
         private var INSTANCE: BioShotDatabase? = null
 
@@ -47,9 +57,16 @@ abstract class BioShotDatabase : RoomDatabase() {
 
         private fun buildDatabase(context: Context, dbName: String): BioShotDatabase {
             try {
+                if (dbName == TEST_IN_MEMORY_DB) {
+                    // In-memory: no file on disk, so no SQLITE_CANTOPEN file-open under Robolectric.
+                    return Room.inMemoryDatabaseBuilder(context, BioShotDatabase::class.java).build()
+                }
                 // A verified backup is a precondition for migration, not a best-effort side effect.
+                // Any version mismatch (not just an upgrade) gets a snapshot first: a device whose
+                // database sits AHEAD of this build (downgrade from a sideloaded future version)
+                // cannot be opened by Room at all, and the snapshot is the only recovery path.
                 val currentVersion = getExistingDatabaseVersion(context, dbName)
-                if (currentVersion > 0 && currentVersion < DatabaseSchema.VERSION) {
+                if (currentVersion > 0 && currentVersion != DatabaseSchema.VERSION) {
                     BackupCoordinator.backupBeforeMigration(context, currentVersion).getOrThrow()
                 }
                 return Room.databaseBuilder(
@@ -57,7 +74,7 @@ abstract class BioShotDatabase : RoomDatabase() {
                     BioShotDatabase::class.java,
                     dbName
                 )
-                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
+                    .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7)
                     .build()
             } catch (e: Exception) {
                 // Never delete the database here: a failed migration must leave user data in place
@@ -150,6 +167,74 @@ abstract class BioShotDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE medications ADD COLUMN medicationType TEXT NOT NULL DEFAULT 'biologic'")
                 db.execSQL("ALTER TABLE medications ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        private val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Add AdministrationKind and infusion fields to injection_logs
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN kind TEXT NOT NULL DEFAULT 'SC_INJECTION'")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionStartedAt INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN infusionEndedAt INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN premedication TEXT")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN reactionSeverity INTEGER")
+                db.execSQL("ALTER TABLE injection_logs ADD COLUMN facility TEXT")
+
+                // Add conditionTag to medications
+                db.execSQL("ALTER TABLE medications ADD COLUMN conditionTag TEXT")
+
+                // Add PK parameters to drugs table
+                db.execSQL("ALTER TABLE drugs ADD COLUMN halfLifeHours REAL")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN bioavailability REAL")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN pkSourceNote TEXT")
+                db.execSQL("ALTER TABLE drugs ADD COLUMN route TEXT")
+
+                // Rebuild symptom_entries: SQLite cannot add a foreign key via ALTER TABLE, so the
+                // injectionLogId column, its FK to injection_logs, and the kind/instrument/
+                // conditionTag columns are all introduced in one table rebuild (migration4To5
+                // precedent). Existing rows carry over unlinked (injectionLogId = null).
+                db.execSQL("ALTER TABLE symptom_entries RENAME TO symptom_entries_v6")
+                db.execSQL(
+                    "CREATE TABLE symptom_entries (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, " +
+                            "severity INTEGER NOT NULL, " +
+                            "symptomName TEXT NOT NULL, " +
+                            "notes TEXT, " +
+                            "tags TEXT NOT NULL DEFAULT '[]', " +
+                            "injectionLogId INTEGER, " +
+                            "kind TEXT NOT NULL DEFAULT 'SYMPTOM', " +
+                            "instrument TEXT, " +
+                            "conditionTag TEXT, " +
+                            "FOREIGN KEY (injectionLogId) REFERENCES injection_logs(id) ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO symptom_entries (id, timestamp, severity, symptomName, notes, tags) " +
+                            "SELECT id, timestamp, severity, symptomName, notes, tags FROM symptom_entries_v6"
+                )
+                db.execSQL("DROP TABLE symptom_entries_v6")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_symptom_entries_injectionLogId ON symptom_entries(injectionLogId)")
+
+                // Rebuild weight_logs the same way to add the injectionLogId FK.
+                db.execSQL("ALTER TABLE weight_logs RENAME TO weight_logs_v6")
+                db.execSQL(
+                    "CREATE TABLE weight_logs (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, " +
+                            "weight REAL NOT NULL, " +
+                            "unit TEXT NOT NULL DEFAULT 'lbs', " +
+                            "bodyFatPercentage REAL, " +
+                            "waistCm REAL, " +
+                            "notes TEXT, " +
+                            "injectionLogId INTEGER, " +
+                            "FOREIGN KEY (injectionLogId) REFERENCES injection_logs(id) ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO weight_logs (id, timestamp, weight, unit, bodyFatPercentage, waistCm, notes) " +
+                            "SELECT id, timestamp, weight, unit, bodyFatPercentage, waistCm, notes FROM weight_logs_v6"
+                )
+                db.execSQL("DROP TABLE weight_logs_v6")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_weight_logs_injectionLogId ON weight_logs(injectionLogId)")
             }
         }
 

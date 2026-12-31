@@ -20,6 +20,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Populate the clinical drug catalog once per launch (idempotent).
+        viewModel.seedDrugCatalog()
         setContent {
             val forceDark by viewModel.forceDark.collectAsState()
             val systemDark = isSystemInDarkTheme()

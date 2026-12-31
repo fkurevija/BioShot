@@ -22,8 +22,10 @@ import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.notifications.CustomReminder
 import com.combustiblelemonlabs.bioshot.core.notifications.ReminderUnit
 import com.combustiblelemonlabs.bioshot.core.notifications.WorkManagerReminderScheduler
+import com.combustiblelemonlabs.bioshot.BuildConfig
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,11 +41,14 @@ fun SettingsScreen(
     onRemindersChanged: (Boolean) -> Unit = {},
     onCustomRemindersChanged: (List<CustomReminder>) -> Unit = {},
     onReminderTimeChanged: (Int, Int) -> Unit = { _, _ -> },
+    onLoadDemoData: suspend () -> String? = { null },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
+    // In-flight guard for the debug demo-seed chip (see the AssistChip below).
+    var seedingDemoData by remember { mutableStateOf(false) }
 
     val rescheduleUseCase = remember(appContext) {
         RescheduleRemindersUseCase(WorkManagerReminderScheduler(appContext))
@@ -421,6 +426,61 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
+
+            // Debug section — only rendered in debug builds; invisible in release.
+            if (BuildConfig.DEBUG) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Rounded.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Column {
+                            Text(text = "Debug", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(text = "Loads clearly-labeled demo data to preview dashboard cards", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    AssistChip(
+                        enabled = !seedingDemoData,
+                        onClick = {
+                            // Await the seed, then report the ACTUAL outcome: the success
+                            // toast used to fire synchronously before the async seed even
+                            // started, and failures were never surfaced at all. The chip
+                            // disables while seeding so a double-tap can't race the
+                            // ViewModel's dedupe from two concurrent launches.
+                            seedingDemoData = true
+                            scope.launch {
+                                try {
+                                    val error = onLoadDemoData()
+                                    Toast.makeText(
+                                        context,
+                                        error ?: "Demo data loaded — open your Dashboard to see it",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } finally {
+                                    seedingDemoData = false
+                                }
+                            }
+                        },
+                        label = { Text("Load demo data") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                    )
+                }
+
+                HorizontalDivider()
+            }
 
             // 6. About BioShot (at the bottom)
             Row(

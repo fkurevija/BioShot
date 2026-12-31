@@ -12,7 +12,15 @@ import java.util.concurrent.TimeUnit
  */
 object DoseSchedule {
 
-    /** Interval in days for a schedule. CUSTOM is returned verbatim; callers validate it. */
+    /**
+     * Interval in days for a schedule. CUSTOM is returned verbatim; callers validate it.
+     *
+     * MONTHLY -> 30 is a deliberate approximation: [ScheduleEngine] advances MONTHLY doses by
+     * Calendar.MONTH (28-31 real days), so exact calendar-month dosing shows up to ±2d of
+     * apparent drift against this scalar baseline. That error is absorbed by
+     * [IntervalDriftAnalyzer.ON_TRACK_TOLERANCE_DAYS]; a scalar interval cannot be
+     * calendar-aware, and the two engines disagreeing on "a month" is accepted by design.
+     */
     fun intervalDays(scheduleType: ScheduleType, customIntervalDays: Int): Int = when (scheduleType) {
         ScheduleType.DAILY -> 1
         ScheduleType.WEEKLY -> 7
@@ -61,5 +69,39 @@ object DoseSchedule {
     fun countdownParts(millisRemaining: Long): Pair<Long, Long> {
         val positive = millisRemaining.coerceAtLeast(0L)
         return TimeUnit.MILLISECONDS.toDays(positive) to (TimeUnit.MILLISECONDS.toHours(positive) % 24)
+    }
+
+    /** Position within the current dosing interval, for a "Day X of Y" indicator. */
+    data class IntervalProgress(
+        /** 1-based day within the interval; the dose day itself is day 1. */
+        val dayOfInterval: Int,
+        /** Total interval length in days. */
+        val totalDays: Int,
+        /** [dayOfInterval] / [totalDays], in (0, 1]. */
+        val fraction: Float,
+    )
+
+    /**
+     * Derives where the user is within the current dosing interval from the last dose instant.
+     * Uses whole 24-hour blocks from [lastInjectionAt] (instants, never local-midnight
+     * boundaries) so the value is monotonic and clock-change safe. [intervalDays] <= 0
+     * (e.g. AS_NEEDED) yields null — there is no interval to track. An overdue dose clamps to
+     * the final day instead of overflowing, and a future last-dose timestamp (clock skew)
+     * clamps to day 1.
+     */
+    fun intervalProgress(
+        lastInjectionAt: Long,
+        intervalDays: Int,
+        clock: Clock = Clock.systemDefaultZone(),
+    ): IntervalProgress? {
+        if (intervalDays <= 0) return null
+        val elapsedMillis = (clock.millis() - lastInjectionAt).coerceAtLeast(0L)
+        val dayIndex = (elapsedMillis / TimeUnit.DAYS.toMillis(1)).toInt() + 1
+        val day = dayIndex.coerceIn(1, intervalDays)
+        return IntervalProgress(
+            dayOfInterval = day,
+            totalDays = intervalDays,
+            fraction = day.toFloat() / intervalDays,
+        )
     }
 }

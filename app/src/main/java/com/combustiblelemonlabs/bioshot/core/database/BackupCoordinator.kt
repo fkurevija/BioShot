@@ -1,6 +1,8 @@
 package com.combustiblelemonlabs.bioshot.core.database
 
 import android.content.Context
+import android.database.Cursor
+import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import kotlinx.serialization.json.Json
@@ -18,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
- * Single entry point for full backups and restores of the four Room tables plus DataStore settings.
+ * Single entry point for full backups and restores of the five Room tables plus DataStore settings.
  * Backup files written before a migration use the raw on-disk database so they can be produced
  * before Room opens (and possibly migrates) it.
  */
@@ -44,6 +46,7 @@ object BackupCoordinator {
                 put("injection_logs", json.encodeToJsonElement(db.injectionLogDao().getAllInjectionLogsList()))
                 put("symptom_entries", json.encodeToJsonElement(db.symptomDao().getAllSymptomEntriesList()))
                 put("weight_logs", json.encodeToJsonElement(db.weightDao().getAllWeightLogsList()))
+                put("drugs", json.encodeToJsonElement(db.drugDao().getAllDrugsList()))
             })
             put("settings", settings)
         })
@@ -71,6 +74,7 @@ object BackupCoordinator {
                 put("injection_logs", exportRawTable(db, "injection_logs"))
                 put("symptom_entries", exportRawTable(db, "symptom_entries"))
                 put("weight_logs", if (tableExists(db, "weight_logs")) exportRawTable(db, "weight_logs") else buildJsonArray { })
+                put("drugs", if (tableExists(db, "drugs")) exportRawTable(db, "drugs") else buildJsonArray { })
             }
             val backup = buildJsonObject {
                 put("schemaVersion", JsonPrimitive(fromVersion))
@@ -116,6 +120,7 @@ object BackupCoordinator {
         val logs = decodeRows<InjectionLogEntity>(tables, "injection_logs")
         val symptoms = decodeRows<SymptomEntryEntity>(tables, "symptom_entries")
         val weights = decodeRows<WeightLogEntity>(tables, "weight_logs")
+        val drugs = decodeRows<DrugEntity>(tables, "drugs")
         val settings = root["settings"]?.jsonObject ?: buildJsonObject { }
 
         val db = BioShotDatabase.getDatabase(context)
@@ -124,7 +129,7 @@ object BackupCoordinator {
         val previousSettings = settingsRepository.exportSettingsJson()
         try {
             db.withTransaction {
-                applyTables(db, strategy, medications, logs, symptoms, weights)
+                applyTables(db, strategy, medications, logs, symptoms, weights, drugs)
             }
             settingsRepository.importSettingsJson(settings)
         } catch (failure: Throwable) {
@@ -147,6 +152,7 @@ object BackupCoordinator {
         val logs: List<InjectionLogEntity>,
         val symptoms: List<SymptomEntryEntity>,
         val weights: List<WeightLogEntity>,
+        val drugs: List<DrugEntity>,
     )
 
     private suspend fun captureTables(db: BioShotDatabase) = TableSnapshot(
@@ -154,6 +160,7 @@ object BackupCoordinator {
         logs = db.injectionLogDao().getAllInjectionLogsList(),
         symptoms = db.symptomDao().getAllSymptomEntriesList(),
         weights = db.weightDao().getAllWeightLogsList(),
+        drugs = db.drugDao().getAllDrugsList(),
     )
 
     private suspend fun TableSnapshot.restoreInto(db: BioShotDatabase) {
@@ -161,10 +168,12 @@ object BackupCoordinator {
         db.injectionLogDao().deleteAllInjectionLogs()
         db.symptomDao().deleteAllSymptomEntries()
         db.weightDao().deleteAllWeightLogs()
+        db.drugDao().deleteAllDrugs()
         medications.forEach { db.medicationDao().insertMedication(it) }
         logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
         symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
         weights.forEach { db.weightDao().insertWeightLog(it) }
+        drugs.forEach { db.drugDao().insertDrug(it) }
     }
 
     private suspend fun applyTables(
@@ -174,6 +183,7 @@ object BackupCoordinator {
         logs: List<InjectionLogEntity>,
         symptoms: List<SymptomEntryEntity>,
         weights: List<WeightLogEntity>,
+        drugs: List<DrugEntity>,
     ) {
         when (strategy) {
             ConflictStrategy.OVERWRITE -> {
@@ -181,18 +191,55 @@ object BackupCoordinator {
                 db.injectionLogDao().deleteAllInjectionLogs()
                 db.symptomDao().deleteAllSymptomEntries()
                 db.weightDao().deleteAllWeightLogs()
+                db.drugDao().deleteAllDrugs()
                 medications.forEach { db.medicationDao().insertMedication(it) }
                 logs.forEach { db.injectionLogDao().insertInjectionLog(it) }
                 symptoms.forEach { db.symptomDao().insertSymptomEntry(it) }
                 weights.forEach { db.weightDao().insertWeightLog(it) }
+                drugs.forEach { db.drugDao().insertDrug(it) }
             }
             ConflictStrategy.MERGE -> {
-                medications.forEach { db.medicationDao().insertMedication(it.copy(id = 0L)) }
-                logs.forEach { db.injectionLogDao().insertInjectionLog(it.copy(id = 0L)) }
-                symptoms.forEach { db.symptomDao().insertSymptomEntry(it.copy(id = 0L)) }
-                weights.forEach { db.weightDao().insertWeightLog(it.copy(id = 0L)) }
+                // Parents first, children rewritten with the freshly generated ids. The backup's
+                // drugId/medicationId/injectionLogId values point at the SOURCE database's rows;
+                // keeping them would leave every imported link dangling or — worse — colliding
+                // with an unrelated target row, attributing symptoms/weights to the wrong dose.
+                // A child whose parent didn't import gets a null link (safe degradation: the row
+                // stays, it just drops out of FK-joined analytics) — except injection logs, whose
+                // medicationId is non-null: such a log is skipped rather than misattributed, and
+                // remains recoverable from the backup file.
+                val drugIdMap = mutableMapOf<Long, Long>()
+                drugs.forEach { drug ->
+                    drugIdMap[drug.id] = db.drugDao().insertDrug(drug.copy(id = 0L))
+                }
+                val medicationIdMap = mutableMapOf<Long, Long>()
+                medications.forEach { med ->
+                    medicationIdMap[med.id] = db.medicationDao().insertMedication(
+                        med.copy(id = 0L, drugId = med.drugId?.let { drugIdMap[it] }),
+                    )
+                }
+                val logIdMap = mutableMapOf<Long, Long>()
+                logs.forEach { log ->
+                    val newMedicationId = medicationIdMap[log.medicationId] ?: return@forEach
+                    logIdMap[log.id] = db.injectionLogDao().insertInjectionLog(
+                        log.copy(id = 0L, medicationId = newMedicationId),
+                    )
+                }
+                symptoms.forEach { entry ->
+                    db.symptomDao().insertSymptomEntry(
+                        entry.copy(id = 0L, injectionLogId = entry.injectionLogId?.let { logIdMap[it] }),
+                    )
+                }
+                weights.forEach { log ->
+                    db.weightDao().insertWeightLog(
+                        log.copy(id = 0L, injectionLogId = log.injectionLogId?.let { logIdMap[it] }),
+                    )
+                }
             }
             ConflictStrategy.SKIP -> {
+                // Known limitation (pre-existing, accepted): SKIP preserves the backup's ids
+                // by contract, so a child FK (drugId/medicationId/injectionLogId) referencing
+                // an id absent from the backup can point at an unrelated target row holding
+                // that id. MERGE remaps; SKIP cannot without breaking its keep-ids semantics.
                 medications.forEach {
                     if (db.medicationDao().getMedicationById(it.id) == null) {
                         db.medicationDao().insertMedication(it)
@@ -211,6 +258,11 @@ object BackupCoordinator {
                 weights.forEach {
                     if (db.weightDao().getWeightLogById(it.id) == null) {
                         db.weightDao().insertWeightLog(it)
+                    }
+                }
+                drugs.forEach {
+                    if (db.drugDao().getDrugById(it.id) == null) {
+                        db.drugDao().insertDrug(it)
                     }
                 }
             }
@@ -236,15 +288,59 @@ object BackupCoordinator {
         ).use { return it.moveToFirst() }
     }
 
+    /**
+     * Columns whose on-disk representation differs from the JSON shape [importJson] decodes:
+     * Boolean entity fields are stored as INTEGER 0/1 but decode from JSON booleans, and the
+     * List<String> converter columns are stored as JSON *text* but decode from JSON arrays.
+     * Anything stringified here would make the pre-migration safety backup unrestorable.
+     */
+    // internal (not private) so PureDatabaseHelpersTest can assert these maps cover every
+    // Boolean / List<String> field of the five entities — a future entity field missing
+    // from a map would export in the wrong JSON shape and make raw snapshots unrestorable.
+    internal val BOOLEAN_COLUMNS = mapOf(
+        "medications" to setOf("isActive", "isInitialLoadingDose"),
+    )
+
+    internal val JSON_ARRAY_COLUMNS = mapOf(
+        "injection_logs" to setOf("sideEffects"),
+        "symptom_entries" to setOf("tags"),
+    )
+
+    /**
+     * Raw snapshot rows written with storage-aware JSON types (INTEGER -> number, REAL -> number,
+     * TEXT -> string, booleans -> true/false, converter JSON text -> nested arrays) so the file
+     * this produces is decodable by [importJson]. NULL columns are omitted; entity defaults fill
+     * them in on decode.
+     */
     private fun exportRawTable(db: SQLiteDatabase, table: String): JsonArray = buildJsonArray {
         if (!tableExists(db, table)) return@buildJsonArray
+        val booleanColumns = BOOLEAN_COLUMNS[table] ?: emptySet()
+        val jsonArrayColumns = JSON_ARRAY_COLUMNS[table] ?: emptySet()
         db.query(table, null, null, null, null, null, null).use { cursor ->
             while (cursor.moveToNext()) {
                 add(buildJsonObject {
                     for (i in 0 until cursor.columnCount) {
-                        if (!cursor.isNull(i)) {
-                            put(cursor.getColumnName(i), JsonPrimitive(cursor.getString(i)))
+                        if (cursor.isNull(i)) continue
+                        val name = cursor.getColumnName(i)
+                        val value = when {
+                            name in booleanColumns -> JsonPrimitive(cursor.getLong(i) != 0L)
+                            name in jsonArrayColumns -> runCatching { json.parseToJsonElement(cursor.getString(i)) }
+                                .getOrElse {
+                                    // Corrupt converter JSON: keep the snapshot writable with an
+                                    // empty list (mirroring toSideEffects' own degradation) and
+                                    // log it, instead of bricking every migration behind one
+                                    // tampered cell.
+                                    Log.w("BioShot", "Corrupt JSON in $table.$name; exported as empty list")
+                                    buildJsonArray { }
+                                }
+                            // API 37 renamed the Cursor type constants (TYPE_* -> FIELD_TYPE_*);
+                            // the numeric values are unchanged (INTEGER=1, FLOAT=2), so these
+                            // comparisons are runtime-correct on every API level.
+                            cursor.getType(i) == Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(i))
+                            cursor.getType(i) == Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(cursor.getDouble(i))
+                            else -> JsonPrimitive(cursor.getString(i))
                         }
+                        put(name, value)
                     }
                 })
             }

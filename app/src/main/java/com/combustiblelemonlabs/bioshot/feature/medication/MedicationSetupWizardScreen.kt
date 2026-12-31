@@ -18,9 +18,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.core.pk.DrugCatalog
 import com.combustiblelemonlabs.bioshot.core.schedule.DoseSchedule
 import com.combustiblelemonlabs.bioshot.core.schedule.LoadingDosePolicy
 import java.time.Instant
@@ -39,6 +41,7 @@ fun MedicationSetupWizardScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialMedication: MedicationEntity? = null,
+    drugs: List<DrugEntity> = emptyList(),
 ) {
     var name by rememberSaveable { mutableStateOf(initialMedication?.name ?: "") }
     var dosage by rememberSaveable { mutableStateOf(initialMedication?.dosage ?: "") }
@@ -93,7 +96,41 @@ fun MedicationSetupWizardScreen(
     var freqExpanded by remember { mutableStateOf(false) }
     var unitExpanded by remember { mutableStateOf(false) }
     var deviceExpanded by remember { mutableStateOf(false) }
+    var typeExpanded by remember { mutableStateOf(false) }
     var medicationType by rememberSaveable { mutableStateOf(initialMedication?.medicationType ?: "biologic") }
+
+    // Linked drug drives the per-drug PK half-life. Smart pre-select from the med name until the
+    // user picks manually; editing an existing med keeps its current link. Suggestions narrow to
+    // the selected medication type so a GLP-1 name won't link under Biologic (and vice versa).
+    var selectedDrugId by rememberSaveable { mutableStateOf(initialMedication?.drugId) }
+    var drugExpanded by remember { mutableStateOf(false) }
+    // rememberSaveable, not remember: on rotation/process restore a plain remember would
+    // reset this to false, the suggestion effect below would re-run, and a drug link the
+    // user explicitly chose (or declined) would be silently replaced by the name-based
+    // suggestion — saving an unconfirmed drugId.
+    var drugPickedManually by rememberSaveable { mutableStateOf(initialMedication != null) }
+    // A linked drug must match the current medication type. Switching the type clears a link
+    // that no longer fits and re-arms name-based suggestions for the new type, so a
+    // mismatched drugId can never be saved under the wrong type. Declared BEFORE the
+    // suggestion effect so a clear is followed by a fresh suggestion in the same change.
+    // Keyed on (medicationType, drugs): the catalog can emit AFTER the wizard's first
+    // composition (the nav gate waits for medications, not drugs), so keying on the type
+    // alone would leave a pre-existing mismatched link uncleared until some later change —
+    // the same DB state behaving differently run-to-run. With drugs in the keys, the clear
+    // is deterministic once the catalog arrives.
+    LaunchedEffect(medicationType, drugs) {
+        val linked = drugs.firstOrNull { it.id == selectedDrugId }
+        if (linked != null && DrugCatalog.typeOf(linked) != medicationType) {
+            selectedDrugId = null
+            drugPickedManually = false
+        }
+    }
+    LaunchedEffect(name, drugs, medicationType) {
+        if (!drugPickedManually) {
+            val typedDrugs = drugs.filter { DrugCatalog.typeOf(it) == medicationType }
+            selectedDrugId = DrugCatalog.suggestFor(name, typedDrugs)?.id
+        }
+    }
 
     val finalScheduleType = selectedPreset.scheduleType
     val parsedCustomDays = if (finalScheduleType == ScheduleType.CUSTOM) {
@@ -138,6 +175,7 @@ fun MedicationSetupWizardScreen(
                     inventoryCount = parsedInventory,
                     expirationDate = parsedExpiration,
                     medicationType = medicationType,
+                    drugId = selectedDrugId,
                 )
             )
         }
@@ -238,6 +276,38 @@ fun MedicationSetupWizardScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            // Medication type — choose GLP-1 or Biologic first. Everything below (presets and the
+            // Linked Drug list) narrows to the chosen type so the two never get mixed together.
+            ExposedDropdownMenuBox(
+                expanded = typeExpanded,
+                onExpandedChange = { typeExpanded = !typeExpanded }
+            ) {
+                OutlinedTextField(
+                    value = if (medicationType == "glp1") "GLP-1 / Peptide" else "Biologic",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Medication Type *") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = typeExpanded,
+                    onDismissRequest = { typeExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Biologic") },
+                        onClick = { medicationType = "biologic"; typeExpanded = false }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("GLP-1 / Peptide") },
+                        onClick = { medicationType = "glp1"; typeExpanded = false }
+                    )
+                }
+            }
+
             // Syringe Calculator Card for GLP-1s / Peptides
             SyringeCalculatorCard(
                 onApplyDosage = { calculatedDosage ->
@@ -245,11 +315,60 @@ fun MedicationSetupWizardScreen(
                 }
             )
 
-            // Quick-select biologic presets
-            PresetChipsSection("Quick Select Biologic", BIOLOGIC_PRESETS, name, applyPresetAction, "biologic")
+            // Quick-select presets — only the chosen type's, so the two lists never mix.
+            if (medicationType == "biologic") {
+                PresetChipsSection("Quick Select Biologic", BIOLOGIC_PRESETS, name, applyPresetAction, "biologic")
+            }
+            if (medicationType == "glp1") {
+                PresetChipsSection("Quick Select GLP-1 Peptide", GLP1_PRESETS, name, applyPresetAction, "glp1")
+            }
 
-            // Quick-select GLP-1 peptide presets
-            PresetChipsSection("Quick Select GLP-1 Peptide", GLP1_PRESETS, name, applyPresetAction, "glp1")
+            // Linked Drug — pick this first. It auto-fills the medication name below and drives
+            // the per-drug PK half-life. The list narrows to the selected medication type.
+            val selectedDrug = drugs.firstOrNull { it.id == selectedDrugId }
+            val typedDrugs = drugs.filter { DrugCatalog.typeOf(it) == medicationType }
+            ExposedDropdownMenuBox(
+                expanded = drugExpanded,
+                onExpandedChange = { drugExpanded = !drugExpanded }
+            ) {
+                OutlinedTextField(
+                    value = selectedDrug?.let { d -> d.genericName?.let { "${d.name} ($it)" } ?: d.name }
+                        ?: "Not linked",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Linked Drug (PK half-life)") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = drugExpanded) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = drugExpanded,
+                    onDismissRequest = { drugExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Not linked (default PK)") },
+                        onClick = {
+                            selectedDrugId = null
+                            drugPickedManually = true
+                            drugExpanded = false
+                        }
+                    )
+                    typedDrugs.forEach { drug ->
+                        DropdownMenuItem(
+                            text = { Text(drug.genericName?.let { "${drug.name} ($it)" } ?: drug.name) },
+                            onClick = {
+                                selectedDrugId = drug.id
+                                // Auto-fill the medication name as "Brand (generic)".
+                                name = drug.genericName?.let { "${drug.name} ($it)" } ?: drug.name
+                                drugPickedManually = true
+                                drugExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = name,

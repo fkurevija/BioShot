@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,7 @@ fun BioShotNavGraph(
     val injectionLogs by viewModel.injectionLogs.collectAsStateWithLifecycle()
     val symptomEntries by viewModel.symptomEntries.collectAsStateWithLifecycle()
     val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
+    val drugs by viewModel.drugs.collectAsStateWithLifecycle()
 
     val currentScreen = backStack.lastOrNull() ?: Screen.Dashboard
 
@@ -133,11 +135,31 @@ fun BioShotNavGraph(
                             onDeleteMedication = { viewModel.deleteMedication(it) },
                             onDeactivateMedication = { viewModel.deactivateMedication(it) },
                             onActivateMedication = { viewModel.activateMedication(it) },
-                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
+                            onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) },
+                            // Sit above the bottom navigation bar so the add FAB isn't hidden
+                            // behind it (only Dashboard previously received innerPadding).
+                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                         )
                     }
                     entry<Screen.MedicationSetupWizard> { key ->
                         val initialMedication = medications.firstOrNull { it.id == key.medicationId }
+                        // On process-death restore the first composition can precede Room's
+                        // first emission; composing the wizard then initializes it in add-mode
+                        // (rememberSaveable captures initial values once). Hold at a spinner
+                        // until the list has emitted, so the wizard initializes in the
+                        // correct mode. Known edge: the gate cannot distinguish "not yet
+                        // emitted" from "emitted empty", so an edit route over a genuinely
+                        // empty database would spin — unreachable via the UI (the edit route
+                        // requires an existing med, and reset is not reachable from the
+                        // wizard); system Back escapes.
+                        if (key.medicationId != null && initialMedication == null && medications.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
                         var pendingDraft by remember { mutableStateOf<MedicationDraft?>(null) }
                         // Id of the med being edited while a type-conflict dialog awaits confirmation.
                         var pendingEditId by remember { mutableStateOf<Long?>(null) }
@@ -160,10 +182,12 @@ fun BioShotNavGraph(
                             inventoryCount = draft.inventoryCount,
                             expirationDate = draft.expirationDate,
                             medicationType = draft.medicationType,
+                            drugId = draft.drugId,
                         )
 
                         MedicationSetupWizardScreen(
                             initialMedication = initialMedication,
+                            drugs = drugs,
                             onSaveMedication = { draft ->
                                 if (initialMedication != null) {
                                     // Editing existing — a type change on an active med can collide
@@ -205,6 +229,7 @@ fun BioShotNavGraph(
                                             inventoryCount = draft.inventoryCount,
                                             expirationDate = draft.expirationDate,
                                             medicationType = draft.medicationType,
+                                            drugId = draft.drugId,
                                         )
                                         pop()
                                     }
@@ -222,6 +247,7 @@ fun BioShotNavGraph(
                                         expirationDate = draft.expirationDate,
                                         medicationType = draft.medicationType,
                                         isActive = false,
+                                        drugId = draft.drugId,
                                     )
                                     pop()
                                 }
@@ -277,6 +303,7 @@ fun BioShotNavGraph(
                                 }
                             )
                         }
+                        }
                     }
                     entry<Screen.InjectionLog> {
                         InjectionLogScreen(
@@ -285,8 +312,8 @@ fun BioShotNavGraph(
                             shotCount = viewModel.shotCount.collectAsStateWithLifecycle().value,
                             selectedMedicationId = viewModel.selectedMedicationId.collectAsStateWithLifecycle().value,
                             onMedicationSelected = { selectedId -> viewModel.setSelectedMedicationId(selectedId) },
-                            onSaveInjectionLog = { medId, site, dosage, lot, notes, pain, sideEffects, timestamp ->
-                                viewModel.insertInjectionLog(medId, site, dosage, lot, notes, pain, sideEffects, timestamp)
+                            onSaveInjectionLog = { draft ->
+                                viewModel.insertInjectionLog(draft)
                             },
                             onUpdateInjectionLog = { viewModel.updateInjectionLog(it) },
                             onDeleteInjectionLog = { viewModel.deleteInjectionLog(it) },
@@ -309,6 +336,7 @@ fun BioShotNavGraph(
                         PkChartScreen(
                             medications = medications,
                             injectionLogs = injectionLogs,
+                            drugs = drugs,
                             onNavigateToSettings = { backStack.add(Screen.DoctorExportAndSettings) }
                         )
                     }
@@ -317,6 +345,7 @@ fun BioShotNavGraph(
                             medications = medications,
                             injectionLogs = injectionLogs,
                             symptomEntries = symptomEntries,
+                            drugs = drugs,
                             forceDark = viewModel.forceDark.collectAsStateWithLifecycle().value,
                             remindersEnabled = viewModel.remindersEnabled.collectAsStateWithLifecycle().value,
                             customReminders = viewModel.customReminders.collectAsStateWithLifecycle().value,
@@ -329,7 +358,8 @@ fun BioShotNavGraph(
                             onReminderTimeChanged = { h, m -> viewModel.setReminderTime(h, m) },
                             onCheckDatabaseErrors = { viewModel.checkDatabaseErrors() },
                             onResetDatabase = { viewModel.resetDatabase() },
-                            onDataImported = { viewModel.invalidateReminders() }
+                            onDataImported = { viewModel.invalidateReminders() },
+                            onLoadDemoData = { viewModel.loadDemoData() }
                         )
                     }
                 }

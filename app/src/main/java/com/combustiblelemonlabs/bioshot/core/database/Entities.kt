@@ -4,9 +4,11 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.model.ScheduleType
+import com.combustiblelemonlabs.bioshot.core.model.SymptomKind
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -38,7 +40,8 @@ data class MedicationEntity(
     val expirationDate: Long? = null,
     val drugId: Long? = null,
     val medicationType: String = "biologic",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val conditionTag: String? = null
 )
 
 fun MedicationEntity.getFormattedFrequency(): String {
@@ -75,11 +78,28 @@ data class InjectionLogEntity(
     val lotNumber: String? = null,
     val notes: String? = null,
     val painLevel: Int? = null,
-    val sideEffects: List<String> = emptyList()
+    val sideEffects: List<String> = emptyList(),
+    val kind: AdministrationKind = AdministrationKind.SC_INJECTION,
+    val infusionStartedAt: Long? = null,
+    val infusionEndedAt: Long? = null,
+    val premedication: String? = null,
+    val reactionSeverity: Int? = null,
+    val facility: String? = null
 )
 
 @Serializable
-@Entity(tableName = "symptom_entries")
+@Entity(
+    tableName = "symptom_entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = InjectionLogEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["injectionLogId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["injectionLogId"], name = "idx_symptom_entries_injectionLogId")]
+)
 data class SymptomEntryEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -87,11 +107,26 @@ data class SymptomEntryEntity(
     val severity: Int,
     val symptomName: String,
     val notes: String? = null,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val injectionLogId: Long? = null,
+    val kind: SymptomKind = SymptomKind.SYMPTOM,
+    val instrument: String? = null,
+    val conditionTag: String? = null
 )
 
 @Serializable
-@Entity(tableName = "weight_logs")
+@Entity(
+    tableName = "weight_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = InjectionLogEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["injectionLogId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["injectionLogId"], name = "idx_weight_logs_injectionLogId")]
+)
 data class WeightLogEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -100,7 +135,8 @@ data class WeightLogEntity(
     val unit: String = "lbs",
     val bodyFatPercentage: Double? = null,
     val waistCm: Double? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val injectionLogId: Long? = null
 )
 
 @Serializable
@@ -112,5 +148,9 @@ data class DrugEntity(
     val genericName: String? = null,
     val manufacturer: String? = null,
     val ndcCode: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val halfLifeHours: Double? = null,
+    val bioavailability: Double? = null,
+    val pkSourceNote: String? = null,
+    val route: AdministrationKind? = null
 )

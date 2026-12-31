@@ -7,9 +7,11 @@ import android.graphics.Path
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.database.SymptomEntryEntity
+import com.combustiblelemonlabs.bioshot.core.pk.PkCalculator
 import com.combustiblelemonlabs.bioshot.core.pk.PkCurvePolicy
 import java.io.File
 import java.io.FileOutputStream
@@ -24,7 +26,8 @@ object PdfReportExporter {
         context: Context,
         medications: List<MedicationEntity>,
         injectionLogs: List<InjectionLogEntity>,
-        symptomEntries: List<SymptomEntryEntity>
+        symptomEntries: List<SymptomEntryEntity>,
+        drugs: List<DrugEntity> = emptyList()
     ): Uri? {
         val pdfDocument = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 page dimensions
@@ -62,6 +65,27 @@ object PdfReportExporter {
 
         var y = 40f
 
+        // Word-wrap a line at the usable page width (505pt from x=50) and draw it,
+        // advancing y. Unwrapped long lines — PK source notes, the disclaimer — clip
+        // silently off the page edge.
+        fun drawWrapped(text: String, paint: Paint, lineHeight: Float = 14f) {
+            var line = ""
+            text.split(" ").forEach { word ->
+                val candidate = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(candidate) > 505f) {
+                    canvas.drawText(line, 50f, y, paint)
+                    y += lineHeight
+                    line = word
+                } else {
+                    line = candidate
+                }
+            }
+            if (line.isNotEmpty()) {
+                canvas.drawText(line, 50f, y, paint)
+                y += lineHeight
+            }
+        }
+
         // Title
         canvas.drawText("BIOSHOT THERAPY & SYMPTOM CLINICAL REPORT", 40f, y, titlePaint)
         y += 24f
@@ -78,13 +102,27 @@ object PdfReportExporter {
         canvas.drawText("1. Active Biologic Prescriptions", 40f, y, headerPaint)
         y += 18f
 
-        if (medications.isEmpty()) {
+        // The section is titled "Active" — list only active medications.
+        val activeMedications = medications.filter { it.isActive }
+        if (activeMedications.isEmpty()) {
             canvas.drawText("No active medications recorded.", 50f, y, bodyPaint)
             y += 20f
         } else {
-            medications.forEach { med ->
+            activeMedications.forEach { med ->
                 canvas.drawText("• ${med.name} | Dosage: ${med.dosage} | Freq: ${med.frequency.name} | Device: ${med.deviceType.name}", 50f, y, bodyPaint)
                 y += 18f
+                // Disclose the modeled PK assumption behind the curve below: linked meds
+                // use the catalog drug's half-life with its source note; unlinked meds fall
+                // back to the policy default. A provider must never see a modeled number
+                // without its basis.
+                val linkedDrug = med.drugId?.let { drugId -> drugs.firstOrNull { it.id == drugId } }
+                val pkLine = if (linkedDrug != null) {
+                    val tHalf = linkedDrug.halfLifeHours?.let { "t½ $it h" } ?: "t½ not specified"
+                    "   PK model: ${linkedDrug.name} — $tHalf${linkedDrug.pkSourceNote?.let { " ($it)" } ?: ""}"
+                } else {
+                    "   PK model: default half-life (no linked drug)"
+                }
+                drawWrapped(pkLine, bodyPaint)
             }
         }
         y += 10f
@@ -93,7 +131,7 @@ object PdfReportExporter {
         canvas.drawText("2. Estimated Serum Pharmacokinetic (PK) Curve", 40f, y, headerPaint)
         y += 18f
 
-        val curvePoints = PkCurvePolicy.curve(injectionLogs)
+        val curvePoints = PkCurvePolicy.curve(injectionLogs, medications = medications, drugs = drugs)
 
         if (curvePoints.isNotEmpty()) {
             val chartLeft = 50f
@@ -135,6 +173,15 @@ object PdfReportExporter {
             y += 20f
         }
 
+        // ESTIMATE ONLY disclaimer — mirrors the in-app chart card, word-wrapped to the page.
+        val disclaimerPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.rgb(120, 40, 40)
+            textSize = 9f
+        }
+        drawWrapped(PkCalculator.DISCLAIMER_TEXT, disclaimerPaint, lineHeight = 12f)
+        y += 8f
+
         // Section 3: Recent Injection History
         canvas.drawText("3. Recent Injection History & Site Rotation", 40f, y, headerPaint)
         y += 18f
@@ -145,7 +192,9 @@ object PdfReportExporter {
         } else {
             injectionLogs.take(8).forEach { log ->
                 val dateStr = dateFormat.format(Date(log.timestamp))
-                canvas.drawText("• $dateStr | Site: ${log.site.name} | Dose: ${log.dosageGiven} | Pain: ${log.painLevel ?: 0}/10 | Lot: ${log.lotNumber ?: "N/A"}", 50f, y, bodyPaint)
+                // Never print a pain score that was never recorded (IV logs store null).
+                val pain = log.painLevel?.let { " | Pain: $it/10" } ?: ""
+                canvas.drawText("• $dateStr | Site: ${log.site.name} | Dose: ${log.dosageGiven}$pain | Lot: ${log.lotNumber ?: "N/A"}", 50f, y, bodyPaint)
                 y += 16f
             }
         }

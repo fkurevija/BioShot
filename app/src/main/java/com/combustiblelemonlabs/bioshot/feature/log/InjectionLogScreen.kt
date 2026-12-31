@@ -6,7 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +16,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
 import com.combustiblelemonlabs.bioshot.core.schedule.SiteRotation
 import com.combustiblelemonlabs.bioshot.feature.log.components.InjectionLogBodyMap
@@ -34,13 +35,15 @@ fun InjectionLogScreen(
     shotCount: Int,
     selectedMedicationId: Long,
     onMedicationSelected: (Long) -> Unit,
-    onSaveInjectionLog: (Long, InjectionSite, String, String?, String?, Int?, List<String>, Long) -> Unit,
+    onSaveInjectionLog: (InjectionLogDraft) -> Unit,
     onUpdateInjectionLog: (InjectionLogEntity) -> Unit,
     onDeleteInjectionLog: (InjectionLogEntity) -> Unit,
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedSite by remember { mutableStateOf(InjectionSite.ABDOMEN_LEFT) }
+    var administrationKind by remember { mutableStateOf(AdministrationKind.SC_INJECTION) }
+    var infusionValues by remember { mutableStateOf(InfusionFormValues()) }
 
     val recommendedSite = remember(injectionLogs) {
         SiteRotation.recommendedSite(injectionLogs.map { it.site })
@@ -170,18 +173,27 @@ fun InjectionLogScreen(
                 .padding(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Shot Count Badge
-            Box(
+            // Shot Count Badge — a proper tonal pill with an icon instead of a flat gray box.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Shot Count: $shotCount",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (shotCount == 1) "1 shot logged" else "$shotCount shots logged",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
 
@@ -206,27 +218,47 @@ fun InjectionLogScreen(
                 onNotesChanged = { notesInput = it },
                 selectedSite = selectedSite,
                 onSiteSelected = { selectedSite = it },
-                recentSites = injectionLogs.asSequence().take(3).map { (_, _, _, site) -> site }.toList(),
+                recentSites = SiteRotation.recentSites(injectionLogs.map { it.site }),
                 recommendedSite = recommendedSite,
                 selectedTimestamp = selectedTimestamp,
                 onShowDateTimePicker = { showDatePicker = true },
+                administrationKind = administrationKind,
+                onAdministrationKindSelected = { administrationKind = it },
+                infusionValues = infusionValues,
+                onInfusionValuesChanged = { infusionValues = it },
                 onSave = {
-                    if (selectedMedicationId != 0L) {
-                        val med = medications.find { it.id == selectedMedicationId }
+                    // Require an existing ACTIVE medication. A stale or deleted selection must
+                    // not silently write a log against a missing medication (no FK enforces
+                    // this); the form disables Save when none is selected, so this is the
+                    // second line of defense. The dosage fallback uses the med's own dosage —
+                    // never a fabricated constant.
+                    val med = medications.find { it.id == selectedMedicationId && it.isActive }
+                    if (med != null) {
+                        val isIv = administrationKind == AdministrationKind.IV_INFUSION
                         onSaveInjectionLog(
-                            selectedMedicationId,
-                            selectedSite,
-                            dosageInput.ifBlank { med?.dosage ?: "40mg" },
-                            lotNumberInput.ifBlank { null },
-                            notesInput.ifBlank { null },
-                            painLevelInput.toInt(),
-                            emptyList(),
-                            selectedTimestamp
+                            InjectionLogDraft(
+                                medicationId = selectedMedicationId,
+                                site = selectedSite,
+                                dosageGiven = dosageInput.ifBlank { med.dosage },
+                                lotNumber = lotNumberInput.ifBlank { null },
+                                notes = notesInput.ifBlank { null },
+                                painLevel = if (isIv) null else painLevelInput.toInt(),
+                                sideEffects = emptyList(),
+                                timestamp = selectedTimestamp,
+                                kind = administrationKind,
+                                infusionStartedAt = if (isIv) infusionValues.startedAt ?: selectedTimestamp else null,
+                                infusionEndedAt = if (isIv) infusionValues.endedAt ?: infusionValues.startedAt ?: selectedTimestamp else null,
+                                premedication = if (isIv) infusionValues.premedication else null,
+                                reactionSeverity = if (isIv) infusionValues.reactionSeverity else null,
+                                facility = if (isIv) infusionValues.facility else null,
+                            )
                         )
                         dosageInput = ""
                         lotNumberInput = ""
                         notesInput = ""
                         selectedTimestamp = System.currentTimeMillis()
+                        infusionValues = InfusionFormValues()
+                        administrationKind = AdministrationKind.SC_INJECTION
                     }
                 }
             )
@@ -240,9 +272,13 @@ fun InjectionLogScreen(
 
             if (injectionLogs.isEmpty()) {
                 Text(
-                    text = "No injection history recorded yet.",
+                    text = "No injection history recorded yet. Log your first shot above.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
+                        .padding(16.dp)
                 )
             } else {
                 Column(
@@ -272,7 +308,7 @@ fun InjectionLogScreenPreview() {
             shotCount = 0,
             selectedMedicationId = 0,
             onMedicationSelected = {},
-            onSaveInjectionLog = { _, _, _, _, _, _, _, _ -> },
+            onSaveInjectionLog = { _ -> },
             onUpdateInjectionLog = {},
             onDeleteInjectionLog = {},
             onNavigateToSettings = {}

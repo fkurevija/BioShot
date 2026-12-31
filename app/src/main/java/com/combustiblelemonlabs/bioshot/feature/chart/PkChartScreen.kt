@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.combustiblelemonlabs.bioshot.core.database.DrugEntity
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
 import com.combustiblelemonlabs.bioshot.core.model.DeviceType
@@ -33,15 +35,22 @@ import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 fun PkChartScreen(
     medications: List<MedicationEntity>,
     injectionLogs: List<InjectionLogEntity>,
+    drugs: List<DrugEntity> = emptyList(),
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestMed = medications.firstOrNull()
-
     // Chart and PDF consume the same policy, so step count, dose fallback and
-    // bioavailability cannot drift between the two views.
-    val curvePoints = remember(injectionLogs) {
-        PkCurvePolicy.curve(injectionLogs)
+    // bioavailability cannot drift between the two views. Per-drug half-lives come
+    // from the linked drug catalog; unlinked meds fall back to the policy default.
+    val curvePoints = remember(injectionLogs, medications, drugs) {
+        PkCurvePolicy.curve(injectionLogs, medications = medications, drugs = drugs)
+    }
+
+    // The curve aggregates dose events, each resolved through its own medication's linked
+    // drug — the header counts the medications that actually contributed doses, not every
+    // medication record (inactive meds and dose-less meds contribute nothing).
+    val contributingMedications = remember(injectionLogs, medications) {
+        medications.filter { med -> injectionLogs.any { it.medicationId == med.id } }
     }
 
     Scaffold(
@@ -109,7 +118,7 @@ fun PkChartScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Modeled using a one-compartment pharmacokinetic model with first-order absorption and elimination (~14 day half-life).",
+                text = "Modeled using a one-compartment pharmacokinetic model with first-order absorption and elimination. Linked medications use their catalog drug's specific half-life.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -128,7 +137,15 @@ fun PkChartScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = if (latestMed != null) "Medication: ${latestMed.name}" else "No Medication Selected",
+                        // The curve aggregates every logged dose (each dose resolved through
+                        // its own medication's linked drug), so the label must not imply a
+                        // single medication when several contributed.
+                        text = when {
+                            medications.isEmpty() -> "No medications recorded"
+                            contributingMedications.size == 1 -> "Medication: ${contributingMedications.first().name}"
+                            contributingMedications.size > 1 -> "Aggregate across ${contributingMedications.size} medications"
+                            else -> "No doses logged yet"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -149,6 +166,7 @@ fun PkChartScreen(
                     } else {
                         val lineColor = MaterialTheme.colorScheme.primary
                         val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
 
                         val maxConc = (curvePoints.maxOfOrNull { it.concentration } ?: 1.0).coerceAtLeast(10.0)
 
@@ -162,6 +180,19 @@ fun PkChartScreen(
                                 val height = size.height
                                 val paddingBottom = 30f
                                 val chartHeight = height - paddingBottom
+
+                                // Subtle horizontal gridlines behind the curve so it reads
+                                // as a proper chart rather than a floating line.
+                                val gridDivisions = 4
+                                for (i in 0..gridDivisions) {
+                                    val y = chartHeight * i / gridDivisions
+                                    drawLine(
+                                        color = gridColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(width, y),
+                                        strokeWidth = 1f
+                                    )
+                                }
 
                                 val stepX = width / (curvePoints.size - 1).coerceAtLeast(1)
 

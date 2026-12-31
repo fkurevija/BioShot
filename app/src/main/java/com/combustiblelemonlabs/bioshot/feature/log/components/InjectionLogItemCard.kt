@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.InjectionLogEntity
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import java.text.SimpleDateFormat
 import java.util.*
@@ -26,6 +27,10 @@ fun InjectionLogItemCard(
         timeZone = TimeZone.getDefault()
     }
     val formattedDate = dateFormat.format(Date(log.timestamp))
+    val shortFormat = SimpleDateFormat("MMM dd - HH:mm", androidx.compose.ui.platform.LocalLocale.current.platformLocale).apply {
+        timeZone = TimeZone.getDefault()
+    }
+    val isIv = log.kind == AdministrationKind.IV_INFUSION
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -44,11 +49,26 @@ fun InjectionLogItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = log.site.name.replace("_", " "),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = log.site.name.replace("_", " "),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isIv) {
+                        AssistChip(
+                            onClick = {},
+                            label = { Text("IV Infusion", style = MaterialTheme.typography.labelSmall) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                labelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -71,7 +91,11 @@ fun InjectionLogItemCard(
             }
 
             Text(
-                text = "Dosage: ${log.dosageGiven} | Pain: ${log.painLevel ?: 0}/10",
+                text = buildString {
+                    append("Dosage: ${log.dosageGiven}")
+                    // Never display a pain score that was never recorded (IV logs store null).
+                    log.painLevel?.let { append(" | Pain: $it/10") }
+                },
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
@@ -92,6 +116,38 @@ fun InjectionLogItemCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (isIv) {
+                val start = log.infusionStartedAt?.let { shortFormat.format(Date(it)) }
+                val end = log.infusionEndedAt?.let { shortFormat.format(Date(it)) }
+                if (start != null || end != null) {
+                    Text(
+                        text = "Infusion: ${start ?: "?"} → ${end ?: "?"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!log.facility.isNullOrBlank()) {
+                    Text(
+                        text = "Facility: ${log.facility}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+                if (log.reactionSeverity != null) {
+                    Text(
+                        text = "Reaction severity: ${log.reactionSeverity}/4",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+                if (!log.premedication.isNullOrBlank()) {
+                    Text(
+                        text = "Premedication: ${log.premedication}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
             }
         }
     }

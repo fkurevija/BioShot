@@ -24,11 +24,14 @@ object PkCalculator {
      * @param timestamp Time of administration (milliseconds or arbitrary epoch).
      * @param doseAmount Numeric dose amount (e.g. mg).
      * @param bioavailability Fractional bioavailability (0.0 to 1.0, default 1.0).
+     * @param halfLifeHours Per-dose elimination half-life override (e.g. from the linked drug).
+     *   When null, [generateCurve] falls back to its scalar `halfLifeHours` argument.
      */
     data class DoseEvent(
         val timestamp: Long,
         val doseAmount: Double,
-        val bioavailability: Double = 1.0
+        val bioavailability: Double = 1.0,
+        val halfLifeHours: Double? = null
     )
 
     /**
@@ -132,7 +135,8 @@ object PkCalculator {
                 calculateConcentrationAtTime(
                     timeMs = t,
                     dose = dose,
-                    halfLifeHours = halfLifeHours,
+                    // Per-dose half-life (from the linked drug) wins; else the scalar argument.
+                    halfLifeHours = dose.halfLifeHours ?: halfLifeHours,
                     absorptionHalfLifeHours = absorptionHalfLifeHours,
                     volumeOfDistribution = volumeOfDistribution
                 )

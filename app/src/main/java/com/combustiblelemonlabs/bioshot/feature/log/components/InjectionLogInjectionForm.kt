@@ -14,7 +14,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.combustiblelemonlabs.bioshot.core.database.MedicationEntity
+import com.combustiblelemonlabs.bioshot.core.model.AdministrationKind
 import com.combustiblelemonlabs.bioshot.core.model.InjectionSite
+import com.combustiblelemonlabs.bioshot.feature.log.InfusionFormValues
 import com.combustiblelemonlabs.bioshot.ui.theme.BioShotTheme
 import java.text.SimpleDateFormat
 import java.util.*
@@ -39,6 +41,10 @@ fun InjectionLogInjectionForm(
     recommendedSite: InjectionSite,
     selectedTimestamp: Long,
     onShowDateTimePicker: () -> Unit,
+    administrationKind: AdministrationKind = AdministrationKind.SC_INJECTION,
+    onAdministrationKindSelected: (AdministrationKind) -> Unit = {},
+    infusionValues: InfusionFormValues = InfusionFormValues(),
+    onInfusionValuesChanged: (InfusionFormValues) -> Unit = {},
     onSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -58,6 +64,38 @@ fun InjectionLogInjectionForm(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
+
+        // Administration kind selector — SC injection vs IV infusion.
+        // The medication record cannot auto-derive this (route lives on DrugEntity
+        // via a drugId the UI never sets), so the form asks explicitly.
+        Text(
+            text = "Administration",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = administrationKind == AdministrationKind.SC_INJECTION,
+                onClick = { onAdministrationKindSelected(AdministrationKind.SC_INJECTION) },
+                label = { Text("SC Injection") },
+                leadingIcon = if (administrationKind == AdministrationKind.SC_INJECTION) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                } else null,
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = administrationKind == AdministrationKind.IV_INFUSION,
+                onClick = { onAdministrationKindSelected(AdministrationKind.IV_INFUSION) },
+                label = { Text("IV Infusion") },
+                leadingIcon = if (administrationKind == AdministrationKind.IV_INFUSION) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                } else null,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         // Site Rotation Warning Banner
         if (isRecentSite) {
@@ -86,7 +124,7 @@ fun InjectionLogInjectionForm(
                         )
                     }
                     Text(
-                        text = "You injected at ${selectedSite.name.replace("_", " ")} within your last 3 injections. Proper site rotation prevents tissue damage and ensures consistent absorption.",
+                        text = "You injected at ${selectedSite.name.replace("_", " ")} within your last ${recentSites.size} ${if (recentSites.size == 1) "injection" else "injections"}. Proper site rotation prevents tissue damage and ensures consistent absorption.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedButton(
@@ -197,21 +235,79 @@ fun InjectionLogInjectionForm(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Slider(
-                value = painLevel,
-                onValueChange = { onPainLevelChanged(it) },
-                valueRange = 0f..10f,
-                modifier = Modifier.weight(1f)
-            )
+        if (administrationKind == AdministrationKind.SC_INJECTION) {
+            // SC fields: pain slider.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Slider(
+                    value = painLevel,
+                    onValueChange = { onPainLevelChanged(it) },
+                    valueRange = 0f..10f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Pain: ${painLevel.toInt()}/10",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
+        } else {
+            // IV infusion section: facility, start/end datetime, premedication,
+            // reaction severity 0-4. Stored in the existing nullable IV columns.
             Text(
-                text = "Pain: ${painLevel.toInt()}/10",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.CenterVertically)
+                text = "Infusion Details",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
+            OutlinedTextField(
+                value = infusionValues.facility,
+                onValueChange = { onInfusionValuesChanged(infusionValues.copy(facility = it)) },
+                label = { Text("Facility (optional)") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DateTimePickerField(
+                valueMillis = infusionValues.startedAt ?: selectedTimestamp,
+                label = "Infusion Started",
+                title = "Select Infusion Start Time",
+                onPicked = { onInfusionValuesChanged(infusionValues.copy(startedAt = it)) }
+            )
+            DateTimePickerField(
+                valueMillis = infusionValues.endedAt ?: infusionValues.startedAt ?: selectedTimestamp,
+                label = "Infusion Ended",
+                title = "Select Infusion End Time",
+                onPicked = { onInfusionValuesChanged(infusionValues.copy(endedAt = it)) }
+            )
+            OutlinedTextField(
+                value = infusionValues.premedication,
+                onValueChange = { onInfusionValuesChanged(infusionValues.copy(premedication = it)) },
+                label = { Text("Premedication (optional)") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Slider(
+                    value = infusionValues.reactionSeverity.toFloat(),
+                    onValueChange = {
+                        onInfusionValuesChanged(
+                            infusionValues.copy(reactionSeverity = it.toInt().coerceIn(0, 4))
+                        )
+                    },
+                    valueRange = 0f..4f,
+                    steps = 3,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Reaction: ${infusionValues.reactionSeverity}/4",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
         }
 
         OutlinedTextField(
@@ -225,8 +321,23 @@ fun InjectionLogInjectionForm(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Save stays disabled until a medication is actually selected — a silently dead
+        // button is worse than a visibly disabled one with a reason.
+        val canSave = medications.any { it.id == selectedMedicationId && it.isActive }
+        if (!canSave) {
+            Text(
+                text = if (medications.none { it.isActive }) {
+                    "No active medication — add or activate one before logging."
+                } else {
+                    "Select a medication before saving."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Button(
             onClick = { onSave() },
+            enabled = canSave,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,

@@ -33,6 +33,19 @@ enum class ScheduleType {
 }
 
 @Serializable
+enum class AdministrationKind {
+    SC_INJECTION,
+    IV_INFUSION
+}
+
+@Serializable
+enum class SymptomKind {
+    SYMPTOM,
+    DISEASE_ACTIVITY,
+    ADMINISTRATION_REACTION
+}
+
+@Serializable
 data class Medication(
     val id: Long = 0L,
     val name: String,

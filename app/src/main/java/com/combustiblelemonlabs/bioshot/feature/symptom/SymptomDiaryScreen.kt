@@ -138,34 +138,41 @@ fun SymptomDiaryScreen(
                     }
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                // Merge symptoms + injections into one true chronological timeline
+                // (newest first) — the section header promises chronological order.
+                val timelineRows = buildList<Pair<TimelineItem, (() -> Unit)?>> {
                     symptomEntries.forEach { entry ->
-                        TimelineCard(
-                            item = TimelineItem(
+                        val action: (() -> Unit)? = { onDeleteSymptomEntry(entry) }
+                        add(
+                            TimelineItem(
                                 timestamp = entry.timestamp,
                                 type = TimelineType.SYMPTOM,
                                 title = entry.symptomName,
                                 details = "Severity: ${entry.severity}/10",
                                 id = entry.id
-                            ),
-                            onDelete = { onDeleteSymptomEntry(entry) }
+                            ) to action
                         )
                     }
-
-                    injectionLogs.forEach { (id, medicationId, timestamp, site, _, _, _, _, _) ->
-                        val medicationName = medications.firstOrNull { it.id == medicationId }?.name ?: "Unknown"
-                        TimelineCard(
-                            item = TimelineItem(
-                                timestamp = timestamp,
+                    injectionLogs.forEach { log ->
+                        val medicationName = medications.firstOrNull { it.id == log.medicationId }?.name ?: "Unknown"
+                        add(
+                            TimelineItem(
+                                timestamp = log.timestamp,
                                 type = TimelineType.INJECTION,
                                 title = medicationName,
-                                details = "Site: ${site.name}",
-                                id = id,
-                            ),
+                                details = "Site: ${log.site.name}",
+                                id = log.id
+                            ) to null
                         )
+                    }
+                }.sortedByDescending { it.first.timestamp }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    timelineRows.forEach { (item, onDelete) ->
+                        TimelineCard(item = item, onDelete = onDelete)
                     }
                 }
             }
