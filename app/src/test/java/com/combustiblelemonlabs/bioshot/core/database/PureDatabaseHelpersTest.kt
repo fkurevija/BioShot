@@ -66,6 +66,42 @@ class PureDatabaseHelpersTest {
     }
 
     @Test
+    fun `raw export column maps cover every boolean and list field of the entities`() {
+        // BackupCoordinator's raw snapshot writer needs to know which columns store
+        // Booleans (INTEGER 0/1 -> JSON true/false) and List<String> converter columns
+        // (JSON text -> real arrays). A future entity field missing from those maps would
+        // export in the wrong JSON shape and make pre-migration snapshots unrestorable —
+        // this test fails at design time instead. The runtime round-trip test in
+        // BackupCoordinatorRobolectricTest is the second net.
+        val entityTables = mapOf(
+            MedicationEntity::class.java to "medications",
+            InjectionLogEntity::class.java to "injection_logs",
+            SymptomEntryEntity::class.java to "symptom_entries",
+            WeightLogEntity::class.java to "weight_logs",
+            DrugEntity::class.java to "drugs",
+        )
+        entityTables.forEach { (entityClass, table) ->
+            val fields = entityClass.declaredFields
+            val booleans = fields
+                .filter { it.type == java.lang.Boolean.TYPE || it.type == java.lang.Boolean::class.java }
+                .map { it.name }
+                .toSet()
+            val lists = fields
+                .filter { List::class.java.isAssignableFrom(it.type) }
+                .map { it.name }
+                .toSet()
+            assertEquals(
+                "Boolean fields of $table missing from BackupCoordinator.BOOLEAN_COLUMNS",
+                booleans, BackupCoordinator.BOOLEAN_COLUMNS[table].orEmpty(),
+            )
+            assertEquals(
+                "List<String> fields of $table missing from BackupCoordinator.JSON_ARRAY_COLUMNS",
+                lists, BackupCoordinator.JSON_ARRAY_COLUMNS[table].orEmpty(),
+            )
+        }
+    }
+
+    @Test
     fun `migration exception keeps its message cause class and stack trace`() {
         val cause = IllegalStateException("sqlite failure")
         val exception = DatabaseMigrationException("migration 1 to 2 failed", cause)

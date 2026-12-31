@@ -71,7 +71,9 @@ class FhirReportExporterEdgeTest {
     }
 
     @Test
-    fun `injection note defaults missing pain level to zero`() {
+    fun `injection note omits the pain segment when no pain level was recorded`() {
+        // IV infusions (and any log stored without pain) must never be exported with a
+        // fabricated 0/10 — provider-facing output may only contain recorded values.
         val log = InjectionLogEntity(
             id = 4L,
             medicationId = 2L,
@@ -87,7 +89,28 @@ class FhirReportExporterEdgeTest {
         assertEquals("completed", resource["status"]?.jsonPrimitive?.content)
         assertEquals("40mg", resource["dosage"]?.jsonObject?.get("text")?.jsonPrimitive?.content)
         assertEquals(
-            "Lot: LOT-77, Pain: 0/10",
+            "Lot: LOT-77",
+            resource["note"]?.jsonArray?.get(0)?.jsonObject?.get("text")?.jsonPrimitive?.content,
+        )
+    }
+
+    @Test
+    fun `injection note carries a recorded pain level`() {
+        val log = InjectionLogEntity(
+            id = 4L,
+            medicationId = 2L,
+            timestamp = 1_700_000_000_000L,
+            site = InjectionSite.THIGH_LEFT,
+            dosageGiven = "40mg",
+            lotNumber = "LOT-77",
+            painLevel = 7,
+        )
+        val resource = resources(
+            FhirReportExporter.buildFhirJsonString(emptyList(), listOf(log), emptyList()),
+        ).single()
+
+        assertEquals(
+            "Lot: LOT-77, Pain: 7/10",
             resource["note"]?.jsonArray?.get(0)?.jsonObject?.get("text")?.jsonPrimitive?.content,
         )
     }

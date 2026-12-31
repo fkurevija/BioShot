@@ -47,6 +47,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
+    // In-flight guard for the debug demo-seed chip (see the AssistChip below).
+    var seedingDemoData by remember { mutableStateOf(false) }
 
     val rescheduleUseCase = remember(appContext) {
         RescheduleRemindersUseCase(WorkManagerReminderScheduler(appContext))
@@ -445,17 +447,25 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     AssistChip(
+                        enabled = !seedingDemoData,
                         onClick = {
                             // Await the seed, then report the ACTUAL outcome: the success
                             // toast used to fire synchronously before the async seed even
-                            // started, and failures were never surfaced at all.
+                            // started, and failures were never surfaced at all. The chip
+                            // disables while seeding so a double-tap can't race the
+                            // ViewModel's dedupe from two concurrent launches.
+                            seedingDemoData = true
                             scope.launch {
-                                val error = onLoadDemoData()
-                                Toast.makeText(
-                                    context,
-                                    error ?: "Demo data loaded — open your Dashboard to see it",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                try {
+                                    val error = onLoadDemoData()
+                                    Toast.makeText(
+                                        context,
+                                        error ?: "Demo data loaded — open your Dashboard to see it",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } finally {
+                                    seedingDemoData = false
+                                }
                             }
                         },
                         label = { Text("Load demo data") },

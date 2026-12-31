@@ -39,7 +39,9 @@ fun DoctorExportAndSettingsScreen(
     onCheckDatabaseErrors: () -> Unit = {},
     onResetDatabase: () -> Unit = {},
     onDataImported: () -> Unit = {},
-    onLoadDemoData: suspend () -> String? = { null },
+    // Non-null default: a caller that forgets to wire the callback gets an honest toast
+    // instead of the "success" message (null is the success sentinel).
+    onLoadDemoData: suspend () -> String? = { "Demo seeding is not available" },
 ) {
     val context = LocalContext.current
 

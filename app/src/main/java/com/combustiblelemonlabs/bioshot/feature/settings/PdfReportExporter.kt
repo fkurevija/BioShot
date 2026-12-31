@@ -65,6 +65,27 @@ object PdfReportExporter {
 
         var y = 40f
 
+        // Word-wrap a line at the usable page width (505pt from x=50) and draw it,
+        // advancing y. Unwrapped long lines — PK source notes, the disclaimer — clip
+        // silently off the page edge.
+        fun drawWrapped(text: String, paint: Paint, lineHeight: Float = 14f) {
+            var line = ""
+            text.split(" ").forEach { word ->
+                val candidate = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(candidate) > 505f) {
+                    canvas.drawText(line, 50f, y, paint)
+                    y += lineHeight
+                    line = word
+                } else {
+                    line = candidate
+                }
+            }
+            if (line.isNotEmpty()) {
+                canvas.drawText(line, 50f, y, paint)
+                y += lineHeight
+            }
+        }
+
         // Title
         canvas.drawText("BIOSHOT THERAPY & SYMPTOM CLINICAL REPORT", 40f, y, titlePaint)
         y += 24f
@@ -101,8 +122,7 @@ object PdfReportExporter {
                 } else {
                     "   PK model: default half-life (no linked drug)"
                 }
-                canvas.drawText(pkLine, 50f, y, bodyPaint)
-                y += 16f
+                drawWrapped(pkLine, bodyPaint)
             }
         }
         y += 10f
@@ -159,23 +179,7 @@ object PdfReportExporter {
             color = Color.rgb(120, 40, 40)
             textSize = 9f
         }
-        var disclaimerLine = ""
-        PkCalculator.DISCLAIMER_TEXT.split(" ").forEach { word ->
-            val candidate = if (disclaimerLine.isEmpty()) word else "$disclaimerLine $word"
-            // Paint.measureText: Canvas.measureText(String, Int, Int, Paint) no longer exists
-            // in the API 37 stubs; Paint-based measurement gives the identical result.
-            if (disclaimerPaint.measureText(candidate) > 505f) {
-                canvas.drawText(disclaimerLine, 50f, y, disclaimerPaint)
-                y += 12f
-                disclaimerLine = word
-            } else {
-                disclaimerLine = candidate
-            }
-        }
-        if (disclaimerLine.isNotEmpty()) {
-            canvas.drawText(disclaimerLine, 50f, y, disclaimerPaint)
-            y += 12f
-        }
+        drawWrapped(PkCalculator.DISCLAIMER_TEXT, disclaimerPaint, lineHeight = 12f)
         y += 8f
 
         // Section 3: Recent Injection History

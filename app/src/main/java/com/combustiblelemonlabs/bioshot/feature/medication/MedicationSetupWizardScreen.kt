@@ -113,7 +113,12 @@ fun MedicationSetupWizardScreen(
     // that no longer fits and re-arms name-based suggestions for the new type, so a
     // mismatched drugId can never be saved under the wrong type. Declared BEFORE the
     // suggestion effect so a clear is followed by a fresh suggestion in the same change.
-    LaunchedEffect(medicationType) {
+    // Keyed on (medicationType, drugs): the catalog can emit AFTER the wizard's first
+    // composition (the nav gate waits for medications, not drugs), so keying on the type
+    // alone would leave a pre-existing mismatched link uncleared until some later change —
+    // the same DB state behaving differently run-to-run. With drugs in the keys, the clear
+    // is deterministic once the catalog arrives.
+    LaunchedEffect(medicationType, drugs) {
         val linked = drugs.firstOrNull { it.id == selectedDrugId }
         if (linked != null && DrugCatalog.typeOf(linked) != medicationType) {
             selectedDrugId = null

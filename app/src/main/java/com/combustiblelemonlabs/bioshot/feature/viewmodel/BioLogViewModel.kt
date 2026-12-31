@@ -35,6 +35,7 @@ import com.combustiblelemonlabs.bioshot.core.usecase.ReminderScheduler
 import com.combustiblelemonlabs.bioshot.core.usecase.RescheduleRemindersUseCase
 import com.combustiblelemonlabs.bioshot.feature.log.InjectionLogDraft
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +48,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -158,6 +158,9 @@ class BioShotViewModel(
         val previous = database
         database = null
         _migrationError.value = null
+        // The reset deletes every row; a selection pointing at a now-gone medication id
+        // must not survive (same stale-selection shape as deleteMedication).
+        _selectedMedicationId.value = 0L
         if (dbName == BackupCoordinator.DB_NAME) {
             BioShotDatabase.recreateDatabase(appContext)
         } else {
@@ -362,8 +365,9 @@ class BioShotViewModel(
     fun deleteMedication(medication: MedicationEntity) {
         viewModelScope.launch {
             repositories.value?.medication?.deleteMedication(medication)
-            // The form's save guard only checks that an id is set; a stale selection would
-            // silently write injection logs against a deleted medication (no FK enforces it).
+            // Defense-in-depth: the form's guard already requires an existing ACTIVE
+            // medication, but a selection pointing at a deleted med must not survive the
+            // delete regardless — no FK enforces injection_logs.medicationId.
             if (_selectedMedicationId.value == medication.id) {
                 _selectedMedicationId.value = 0L
             }
@@ -498,88 +502,97 @@ class BioShotViewModel(
         val repos = repositories.value
         if (db == null || repos == null) return "Database is not available"
         return try {
-            val alreadySeeded = repos.medication.getAllMedicationsList()
-                .any { it.name == DEMO_MEDICATION_NAME }
+            // The dedupe check runs INSIDE the seeding transaction: Room serializes
+            // withTransaction calls on its single connection, so two concurrent taps
+            // cannot both pass the check-then-act gap and stack demo rows. The
+            // transaction also collapses the writes into one DB operation so Room's IO
+            // threads can't race the file open under Robolectric (the SQLITE_CANTOPEN
+            // code-14 burst that starved this test).
+            var alreadySeeded = false
+            db.withTransaction {
+                alreadySeeded = repos.medication.getAllMedicationsList()
+                    .any { it.name == DEMO_MEDICATION_NAME }
+                if (!alreadySeeded) {
+                    seedDemoRows(repos)
+                }
+            }
             if (alreadySeeded) {
                 "Demo data is already loaded — nothing was added."
             } else {
-                seedDemoRows(db, repos)
                 invalidateReminders()
                 null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             e.message ?: e.toString()
         }
     }
 
-    private suspend fun seedDemoRows(db: BioShotDatabase, repos: Repositories) {
+    /** Seeding body; must run inside [loadDemoData]'s transaction for atomicity. */
+    private suspend fun seedDemoRows(repos: Repositories) {
         val now = System.currentTimeMillis()
         val dayMs = TimeUnit.DAYS.toMillis(1)
 
-        // Single transaction: atomic seeding AND collapses the writes into one DB
-        // operation so Room's IO threads can't race the file open under Robolectric
-        // (the SQLITE_CANTOPEN code-14 burst that starved this test).
-        db.withTransaction {
-            val demoMedication = MedicationEntity(
-                name = DEMO_MEDICATION_NAME,
-                dosage = "40mg",
-                frequency = ScheduleType.CUSTOM,
-                customIntervalDays = 56,
-                deviceType = DeviceType.PEN,
-                notes = "Demo medication seeded for dashboard preview.",
-                medicationType = "biologic",
-                isActive = true,
-            )
-            val medicationId = repos.medication.insertMedication(demoMedication)
-            // One active med per type: deactivates any other active biologic and activates
-            // this one in a single @Transaction, from targeted UPDATE statements.
-            repos.medication.activateMedicationExclusively(demoMedication.copy(id = medicationId))
+        val demoMedication = MedicationEntity(
+            name = DEMO_MEDICATION_NAME,
+            dosage = "40mg",
+            frequency = ScheduleType.CUSTOM,
+            customIntervalDays = 56,
+            deviceType = DeviceType.PEN,
+            notes = "Demo medication seeded for dashboard preview.",
+            medicationType = "biologic",
+            isActive = true,
+        )
+        val medicationId = repos.medication.insertMedication(demoMedication)
+        // One active med per type: deactivates any other active biologic and activates
+        // this one in a single @Transaction, from targeted UPDATE statements.
+        repos.medication.activateMedicationExclusively(demoMedication.copy(id = medicationId))
 
-            // Six logs, oldest → newest. Consecutive gaps (days): 56, 56, 54, 52, 50 —
-            // a mild shortening trend (average 53.6 vs prescribed 56 → RUNNING_SHORT).
-            // The newest log sits ~12 days ago so the hero countdown and
-            // interval-progress have a live, partially-elapsed interval to render.
-            val daysAgo = longArrayOf(280, 224, 168, 114, 62, 12)
-            val sites = listOf(
-                InjectionSite.ABDOMEN_LEFT,
-                InjectionSite.ABDOMEN_RIGHT,
-                InjectionSite.THIGH_LEFT,
-                InjectionSite.THIGH_RIGHT,
-                InjectionSite.ARM_LEFT,
-                InjectionSite.BUTTOCK_LEFT,
+        // Six logs, oldest → newest. Consecutive gaps (days): 56, 56, 54, 52, 50 —
+        // a mild shortening trend (average 53.6 vs prescribed 56 → RUNNING_SHORT).
+        // The newest log sits ~12 days ago so the hero countdown and
+        // interval-progress have a live, partially-elapsed interval to render.
+        val daysAgo = longArrayOf(280, 224, 168, 114, 62, 12)
+        val sites = listOf(
+            InjectionSite.ABDOMEN_LEFT,
+            InjectionSite.ABDOMEN_RIGHT,
+            InjectionSite.THIGH_LEFT,
+            InjectionSite.THIGH_RIGHT,
+            InjectionSite.ARM_LEFT,
+            InjectionSite.BUTTOCK_LEFT,
+        )
+        val injectionIds = daysAgo.mapIndexed { index, days ->
+            repos.injectionLog.insertInjectionLog(
+                InjectionLogEntity(
+                    medicationId = medicationId,
+                    timestamp = now - days * dayMs,
+                    site = sites[index],
+                    dosageGiven = "40mg",
+                    notes = "Demo injection log.",
+                    painLevel = 2,
+                    sideEffects = emptyList(),
+                )
             )
-            val injectionIds = daysAgo.mapIndexed { index, days ->
-                repos.injectionLog.insertInjectionLog(
-                    InjectionLogEntity(
-                        medicationId = medicationId,
-                        timestamp = now - days * dayMs,
-                        site = sites[index],
-                        dosageGiven = "40mg",
-                        notes = "Demo injection log.",
-                        painLevel = 2,
-                        sideEffects = emptyList(),
-                    )
-                )
-            }
+        }
 
-            // Weight logs linked to the three most recent injections (FK injectionLogId),
-            // each timestamped the day after its injection, so the weight tracker and
-            // weight-by-dose-step views have data tied to real dose events.
-            val demoWeights = listOf(183.2 to 21.4, 182.6 to 21.1, 181.9 to 20.8)
-            injectionIds.takeLast(demoWeights.size).forEachIndexed { offset, logId ->
-                val (weight, bodyFat) = demoWeights[offset]
-                val logTimestamp = repos.injectionLog.getInjectionLogById(logId)?.timestamp ?: now
-                repos.weight.insertWeightLog(
-                    WeightLogEntity(
-                        timestamp = logTimestamp + dayMs,
-                        weight = weight,
-                        unit = "lbs",
-                        bodyFatPercentage = bodyFat,
-                        notes = "Demo weight log.",
-                        injectionLogId = logId,
-                    )
+        // Weight logs linked to the three most recent injections (FK injectionLogId),
+        // each timestamped the day after its injection, so the weight tracker and
+        // weight-by-dose-step views have data tied to real dose events.
+        val demoWeights = listOf(183.2 to 21.4, 182.6 to 21.1, 181.9 to 20.8)
+        injectionIds.takeLast(demoWeights.size).forEachIndexed { offset, logId ->
+            val (weight, bodyFat) = demoWeights[offset]
+            val logTimestamp = repos.injectionLog.getInjectionLogById(logId)?.timestamp ?: now
+            repos.weight.insertWeightLog(
+                WeightLogEntity(
+                    timestamp = logTimestamp + dayMs,
+                    weight = weight,
+                    unit = "lbs",
+                    bodyFatPercentage = bodyFat,
+                    notes = "Demo weight log.",
+                    injectionLogId = logId,
                 )
-            }
+            )
         }
     }
 

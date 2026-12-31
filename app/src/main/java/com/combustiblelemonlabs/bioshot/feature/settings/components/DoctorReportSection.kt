@@ -44,7 +44,10 @@ fun DoctorReportSection(
         }
         injectionLogs.forEach { l ->
             val dateStr = dateFormat.format(Date(l.timestamp))
-            sb.append("- Date: $dateStr | Site: ${l.site.name} | Dosage: ${l.dosageGiven} | Pain: ${l.painLevel ?: 0}/10 | Lot: ${l.lotNumber ?: "N/A"}\n")
+            // Never fabricate a pain score that was never recorded (IV infusions store
+            // null): the segment is omitted, exactly as in the PDF and log card.
+            val pain = l.painLevel?.let { " | Pain: $it/10" } ?: ""
+            sb.append("- Date: $dateStr | Site: ${l.site.name} | Dosage: ${l.dosageGiven}$pain | Lot: ${l.lotNumber ?: "N/A"}\n")
         }
         sb.append("\n--- SYMPTOM DIARY ---\n")
         symptomEntries.forEach { s ->

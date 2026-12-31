@@ -147,7 +147,11 @@ fun BioShotNavGraph(
                         // first emission; composing the wizard then initializes it in add-mode
                         // (rememberSaveable captures initial values once). Hold at a spinner
                         // until the list has emitted, so the wizard initializes in the
-                        // correct mode.
+                        // correct mode. Known edge: the gate cannot distinguish "not yet
+                        // emitted" from "emitted empty", so an edit route over a genuinely
+                        // empty database would spin — unreachable via the UI (the edit route
+                        // requires an existing med, and reset is not reachable from the
+                        // wizard); system Back escapes.
                         if (key.medicationId != null && initialMedication == null && medications.isEmpty()) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),

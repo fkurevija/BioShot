@@ -46,6 +46,13 @@ fun PkChartScreen(
         PkCurvePolicy.curve(injectionLogs, medications = medications, drugs = drugs)
     }
 
+    // The curve aggregates dose events, each resolved through its own medication's linked
+    // drug — the header counts the medications that actually contributed doses, not every
+    // medication record (inactive meds and dose-less meds contribute nothing).
+    val contributingMedications = remember(injectionLogs, medications) {
+        medications.filter { med -> injectionLogs.any { it.medicationId == med.id } }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -135,8 +142,9 @@ fun PkChartScreen(
                         // single medication when several contributed.
                         text = when {
                             medications.isEmpty() -> "No medications recorded"
-                            medications.size == 1 -> "Medication: ${medications.first().name}"
-                            else -> "Aggregate across ${medications.size} medications"
+                            contributingMedications.size == 1 -> "Medication: ${contributingMedications.first().name}"
+                            contributingMedications.size > 1 -> "Aggregate across ${contributingMedications.size} medications"
+                            else -> "No doses logged yet"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold

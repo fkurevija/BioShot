@@ -2,6 +2,7 @@ package com.combustiblelemonlabs.bioshot.core.database
 
 import android.content.Context
 import android.database.Cursor
+import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import kotlinx.serialization.json.Json
@@ -235,6 +236,10 @@ object BackupCoordinator {
                 }
             }
             ConflictStrategy.SKIP -> {
+                // Known limitation (pre-existing, accepted): SKIP preserves the backup's ids
+                // by contract, so a child FK (drugId/medicationId/injectionLogId) referencing
+                // an id absent from the backup can point at an unrelated target row holding
+                // that id. MERGE remaps; SKIP cannot without breaking its keep-ids semantics.
                 medications.forEach {
                     if (db.medicationDao().getMedicationById(it.id) == null) {
                         db.medicationDao().insertMedication(it)
@@ -289,11 +294,14 @@ object BackupCoordinator {
      * List<String> converter columns are stored as JSON *text* but decode from JSON arrays.
      * Anything stringified here would make the pre-migration safety backup unrestorable.
      */
-    private val BOOLEAN_COLUMNS = mapOf(
+    // internal (not private) so PureDatabaseHelpersTest can assert these maps cover every
+    // Boolean / List<String> field of the five entities — a future entity field missing
+    // from a map would export in the wrong JSON shape and make raw snapshots unrestorable.
+    internal val BOOLEAN_COLUMNS = mapOf(
         "medications" to setOf("isActive", "isInitialLoadingDose"),
     )
 
-    private val JSON_ARRAY_COLUMNS = mapOf(
+    internal val JSON_ARRAY_COLUMNS = mapOf(
         "injection_logs" to setOf("sideEffects"),
         "symptom_entries" to setOf("tags"),
     )
@@ -316,7 +324,15 @@ object BackupCoordinator {
                         val name = cursor.getColumnName(i)
                         val value = when {
                             name in booleanColumns -> JsonPrimitive(cursor.getLong(i) != 0L)
-                            name in jsonArrayColumns -> json.parseToJsonElement(cursor.getString(i))
+                            name in jsonArrayColumns -> runCatching { json.parseToJsonElement(cursor.getString(i)) }
+                                .getOrElse {
+                                    // Corrupt converter JSON: keep the snapshot writable with an
+                                    // empty list (mirroring toSideEffects' own degradation) and
+                                    // log it, instead of bricking every migration behind one
+                                    // tampered cell.
+                                    Log.w("BioShot", "Corrupt JSON in $table.$name; exported as empty list")
+                                    buildJsonArray { }
+                                }
                             // API 37 renamed the Cursor type constants (TYPE_* -> FIELD_TYPE_*);
                             // the numeric values are unchanged (INTEGER=1, FLOAT=2), so these
                             // comparisons are runtime-correct on every API level.
